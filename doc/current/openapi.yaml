@@ -1,0 +1,28 @@
+openapi: 3.1.2
+info:
+  title: StadtConnect Mannheim API
+  version: 0.1.0
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: HTTP-Bereitschaft des Backends prüfen
+      responses:
+        '200':
+          description: Der HTTP-Server kann Anfragen beantworten.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+    head:
+      operationId: headHealth
+      summary: HTTP-Bereitschaft ohne Antwortkörper prüfen
+      responses:
+        '200':
+          description: Der HTTP-Server kann Anfragen beantworten.

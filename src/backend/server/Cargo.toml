@@ -1,0 +1,8 @@
+[package]
+name = "stadtconnect-server"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+stadtconnect-adapters = { path = "../adapters" }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }

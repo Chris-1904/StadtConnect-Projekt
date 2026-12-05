@@ -6,6 +6,10 @@ test-results/
 coverage/
 npm-debug.log*
 
+# Rust-Build und lokaler Cargo-Cache
+/src/backend/target/
+/src/backend/.cargo-cache/
+
 # Temporäre Dateien und Python-Cache
 __pycache__/
 *.py[cod]
