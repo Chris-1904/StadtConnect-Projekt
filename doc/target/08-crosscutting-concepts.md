@@ -2,6 +2,8 @@
 
 ## 8.1 Domänen- und Datenmodell
 
+Das Diagramm beschreibt das Zielmodell. Die Foundation implementiert die Tabelle `places` mit eigenen Quellfeldern und JSONB-Geometrie. [Ist-Datenbankschema](../current/README.md#datenbankschema)
+
 ```mermaid
 erDiagram
   USERS ||--o{ SESSIONS : besitzt
@@ -116,7 +118,7 @@ Der Browser hält den Bearer-Token möglichst nur im Arbeitsspeicher; erneutes A
 ## 8.4 Validierung und Fehlerbehandlung
 
 - Fachliche Validierung in der Domäne (Konstruktoren und Methoden liefern `Result<_, DomainError>`), syntaktische Validierung bei der DTO-Deserialisierung.
-- Einheitliche Abbildung im HTTP-Adapter auf `application/problem+json` (RFC 9457) mit Feldfehlern:
+- Für neue fachliche APIs ist eine einheitliche Abbildung im HTTP-Adapter auf `application/problem+json` (RFC 9457) mit Feldfehlern vorgesehen. Der bestehende Ortsendpunkt verwendet die in OpenAPI beschriebenen JSON-Fehler.
 
 | Fehlerart | HTTP |
 |---|---|
@@ -137,16 +139,17 @@ Zeitpunkte werden als `timestamptz` gespeichert und in UTC über die API übertr
 |---|---|---|---|
 | Domäne | Fachregeln (Alter, Plätze, Warteliste, Host-Rechte) | `cargo test`, ohne I/O | `make unit-tests` |
 | Anwendungsfälle | Abläufe mit In-Memory-Adaptern und fester `Clock` | `cargo test` | `make unit-tests` |
-| PostgreSQL-Adapter | Abfragen, Migrationen, gleichzeitige Beitritte | `cargo test` mit `#[sqlx::test]` gegen die Compose-DB | `make unit-tests` |
+| PostgreSQL-Adapter | Abfragen, Migrationen, Seed und mit S1 gleichzeitige Beitritte | Cargo-Integrationstest mit isolierter Compose-DB | `make integration-tests` |
 | API-Vertrag | Antworten entsprechen `openapi.yaml` | Tests gegen den laufenden Router | `make unit-tests` |
-| End-to-End | Nutzerabläufe im Browser | Playwright (wie im Prototyp) gegen `docker compose` | `make e2e-tests` |
+| Browser | Prototyp, lokale Daten und simulierte Dienste | Playwright | `make e2e-tests` |
+| End-to-End | Nutzerabläufe im Browser und Betriebsprüfungen am Stack | Playwright (wie im Prototyp) gegen `docker compose` | `make e2e-tests` |
 
-Mindestens 80 % Unit-Test-Coverage der Backend-Geschäftslogik mit Bericht. E2E-Testpläne unter `testing/` verlinken FR-IDs. Review je Issue anhand Checkliste.
+Mindestens 80 % Zeilenabdeckung der Geschäftslogik aus Core-Unit-Tests. `cargo-llvm-cov` erzeugt HTML und LLVM-JSON. PostgreSQL-, API-Vertrags-, Browser- und E2E-Prüfungen laufen getrennt von der Messung. Die FR-Matrix und die Review-Checkliste pflegen die Nachweise. [Testpläne](../../testing/README.md)
 
 ## 8.7 Konfiguration und Logging
 
 - Konfiguration ausschließlich über Umgebungsvariablen (siehe Abschnitt 7), kein Secret im Repo (C05).
-- Strukturierte JSON-Logs mit `tracing` auf stdout, sichtbar per `docker compose logs`. Jede Anfrage bekommt eine Request-ID (tower-http). `/metrics` sowie Health Checks für beide Anwendungscontainer sind vorgesehen.
+- Der Backend-Server schreibt strukturierte JSON-Ereignisse mit `tracing` auf stdout und Startfehler auf stderr. Eine Axum-Middleware setzt pro Anfrage eine UUID v4, gibt sie als `X-Request-ID` zurück und erfasst Status, Routenvorlage und Dauer. Der interne Endpunkt `/metrics` exportiert Prometheus-Metriken. `/health` und `/ready` trennen Liveness und Datenbank-Readiness. [HTTP-Telemetrie](../current/README.md#http-logging-und-metriken)
 
 ## 8.8 Geodaten, Lizenzen und Attribution
 

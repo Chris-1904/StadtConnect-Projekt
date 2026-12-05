@@ -17,13 +17,13 @@
 ## Organisatorische Randbedingungen
 
 - Main-based development über Gitty-Issues und PRs; kein direkter Push auf main; Branch-Namen gemäß AGENTS.md; standardisierte Reviews je Issue; Squash Merge; Experiment-Branches erhalten.
-- Kleine Vertical Slices mit eigenständigem Nutzerwert; S1 als MVP.
+- Kleine Vertical Slices mit eigenständigem Nutzerwert. S1 liefert das MVP. Die Pflichtprüfungen und Reviews folgen dem [Testplan](../../testing/README.md).
 - Zielarchitektur unter `doc/target/`; aktuelle Architektur unter `doc/current/` stets aktuell, dort zweistufige Bausteinsicht mit Beschreibungen und aktuelle OpenAPI-Spezifikation. Quellcodeordner entsprechen der Bausteinsicht.
 - Repository minimal halten. Nicht umsetzbare Vorgaben mit dem Dozenten besprechen.
 
 ## Fachliche Randbedingungen
 
-- Zielgruppe: Studierende ab 18; Gäste dürfen Treffen und Orte ohne Konto ansehen. E-Mail-Bestätigung ist erst S5 (FR-21); im MVP ist die Hochschulzugehörigkeit nicht verifiziert.
+- Zielgruppe: Studierende ab 18; Gäste dürfen Treffen und Orte ohne Konto ansehen. Die Registrierung verwendet ab S1 eine Freigabeliste für Hochschul-E-Mail-Adressen. Die Bestätigung der Adresse per Link folgt in S5 (FR-21).
 - Geprüfte, kostenlose Sport- und Lernorte in Lindenhof, Neckarau und Rheinau; MVP startet mit 25 geprüften Seed-Orten. Unbelegte Ortsdetails werden nicht erfunden.
 - E-Mail und Geburtsdatum niemals öffentlich (FR-20); kein Buchungs- oder Vereinssystem.
 - Offene Anforderungen laut Anforderungsliste: Moderation von Meldungen, Benachrichtigungen und Barrierefreiheit der Orte. Nicht als beschlossen behandeln.

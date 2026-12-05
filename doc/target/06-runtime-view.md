@@ -1,6 +1,10 @@
 # 6. Laufzeitsicht
 
-Die folgenden Sequenzen beschreiben geplante Abläufe. API-Pfade sind Vorschläge, keine bereits implementierten Endpunkte. Die konkrete OpenAPI-Spezifikation entsteht mit der Umsetzung.
+Die fachlichen Sequenzen ab Abschnitt 6.1 beschreiben geplante Abläufe. Die vorgeschlagenen API-Pfade werden mit der Umsetzung in OpenAPI konkretisiert.
+
+## Backend-Start und Betriebsprüfungen
+
+Der Server liest die Umgebung, baut einen SQLx-Pool auf, wendet Migrationen mit SQLx-Sperre an und ergänzt fehlende Seed-Orte in einem atomaren Insert. Der HTTP-Listener startet nach erfolgreicher Initialisierung. Im Betrieb prüft `/health` allein den Listener. `/ready` fragt die Datenbank ab und meldet bei Fehler oder Zeitüberschreitung `503`. Axum korreliert Antworten und strukturierte Logs über serverseitig erzeugte Request-IDs. [Implementierte Laufzeit](../current/README.md#initialisierung-und-laufzeit)
 
 ## 6.1 Registrierung und Anmeldung (FR-18, FR-19; S1)
 
@@ -14,7 +18,7 @@ sequenceDiagram
     U->>F: Registrierungsdaten eingeben
     F->>A: POST /api/auth/register
     A->>C: Registrierung anfordern
-    C->>C: Alter, E-Mail und Passwort prüfen
+    C->>C: Alter, Hochschul-Domäne und Passwort prüfen
     C->>D: Konto mit Passwort-Hash speichern
     D-->>C: Konto gespeichert / Konflikt
     C-->>A: Ergebnis
@@ -94,7 +98,8 @@ Ein eindeutiger Datenbank-Constraint auf Treffen und Nutzer verhindert doppelte 
 |---|---|---|
 | Orte entdecken | Frontend fragt Backend nach Orten/Details und Kartenkacheln; Backend liest Katalog bzw. Kachel-Adapter; unbekannte Angaben bleiben unbekannt | 14–16 |
 | Treffen organisieren | REST → Meetings → Host-Berechtigung prüfen → Änderung/Absage speichern; Teilnahmeübersicht aus DB | 08–10, 13 |
-| Teilen / Kalender / Heute | Öffentlicher Detail-Link; Backend liefert Kalenderdatei; Datumsfilter anhand lokaler Zeitzone Europe/Berlin (Vorschlag) | 02, 11, 12 |
+| Kalenderdatum und „Heute“ (S1) | Datumsfilter anhand der Zeitzone Europe/Berlin (Vorschlag) | 02 |
+| Teilen und Kalenderexport (S4) | Öffentlicher Detail-Link; Backend liefert Kalenderdatei | 11, 12 |
 | Profil / Verifikation | Accounts prüft Identität, speichert Sichtbarkeit, erzeugt optional befristeten Bestätigungslink; Mail-Adapter versendet; öffentliche DTOs schließen E-Mail und Geburtsdatum aus | 20, 21 |
 | Treffen melden | Angemeldete Person sendet Begründung; Reporting speichert Meldung; Moderationsprozess bleibt offen | 23 |
 | Ortsimport | Geplanter serverseitiger Job → Overpass-Adapter → Prüfung und Aufbereitung → Katalog aktualisieren, Quelle und Abrufdatum speichern; bei Fehler letzten gültigen Katalog behalten | 17 |

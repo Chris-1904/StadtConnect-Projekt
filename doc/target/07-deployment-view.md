@@ -4,15 +4,17 @@
 
 ```mermaid
 flowchart LR
-    U[Browser auf Entwicklungsrechner] -->|HTTP localhost:8080| F
+    U[Browser auf Entwicklungsrechner] -->|HTTP 127.0.0.1:8000| F
     subgraph H[Docker Host - Compose]
-        subgraph N[Compose Netzwerk]
+        subgraph N[Compose Netz proxy]
             F[Frontend Container / Nginx]
             B[Backend Container / Rust-Axum]
-            D[(PostgreSQL Container)]
             F -->|Reverse Proxy /api| B
-            B -->|SQL / 5432 intern| D
         end
+        subgraph I[Internes Compose Netz data]
+            D[(PostgreSQL Container)]
+        end
+        B -->|SQL / 5432 über data| D
         D --> V[(Named Volume)]
     end
     B -->|HTTPS, je Slice| E[Externe Dienste]
@@ -20,11 +22,11 @@ flowchart LR
 
 | Laufzeitbaustein | Zuordnung und Konfiguration |
 |---|---|
-| Frontend | Statische HTML/CSS/JS-Dateien in Nginx (Vorschlag); Host-Port 8080; `/api` wird an Backend weitergeleitet; Health Check auf statische Ressource |
-| Backend | Rust-Binary mit Axum; interner HTTP-Port 8080 (Vorschlag); `/health` für Bereitschaft, `/metrics`, JSON-Logs auf stdout; Konfiguration über Umgebung |
+| Frontend | Nginx liefert HTML, CSS und JavaScript auf Port 8080 im Container aus. Host-Standard ist Loopback-Port 8000. `/api/` wird an das Backend weitergeleitet. Der Healthcheck lädt `/index.html`. |
+| Backend | Axum auf internem Port 8080. `/health` prüft Liveness, `/ready` prüft Datenbank-Readiness und dient Compose als Healthcheck. `/metrics` liegt im internen Netz. JSON-Logs und Umgebungskonfiguration. |
 | Datenbank | PostgreSQL, nur im internen Compose-Netz erreichbar; persistentes Named Volume, DB-Health-Check |
-| Migrationen | Geplant als kontrollierter einmaliger Startschritt vor Freigabe des Backends; bei Fehler nicht ready |
+| Migrationen | Eingebettete SQLx-Migrationen und idempotente Erstbefüllung beim Start vor Öffnen des HTTP-Listeners. Ein Fehler beendet den Prozess. |
 
 Start aus Projektwurzel: `docker compose up`. Compose wartet über Health Checks auf die Datenbank; der Backend-Start berücksichtigt Migrationen und readiness. Images werden versioniert, möglichst klein und ohne Secrets gebaut. Zugangsdaten werden zur Laufzeit eingebunden, lokale Beispielkonfiguration enthält keine echten Geheimnisse. HTTP ist nur für lokale Entwicklung vorgesehen; Produktion benötigt HTTPS.
 
-Frontend und Backend sind zustandslos hinsichtlich lokaler Nutzersitzungen; persistente Sitzungen und Fachzustand liegen in PostgreSQL. Damit sind zusätzliche Instanzen möglich. Der lokale Compose-Entwurf startet je eine Instanz. Kubernetes, Registry, Produktions-TLS und Release-Automatisierung sind spätere Schritte und nicht Teil dieser lokalen Verteilungssicht. Die konkrete Compose-Datei und Health Checks sind noch nicht implementiert oder getestet.
+Frontend und Backend sind zustandslos hinsichtlich lokaler Nutzersitzungen; persistente Sitzungen und Fachzustand liegen in PostgreSQL. Damit sind zusätzliche Instanzen möglich. Der lokale Compose-Entwurf startet je eine Instanz. Kubernetes, Registry, Produktions-TLS und Release-Automatisierung sind spätere Schritte und nicht Teil dieser lokalen Verteilungssicht. Der lokale Compose-Stack und seine Healthchecks sind umgesetzt und werden mit `make e2e-tests` geprüft. [Lokale Verteilung](../current/README.md#lokale-verteilung)

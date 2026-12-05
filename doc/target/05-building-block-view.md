@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
     U[Browser] --> F[Frontend]
-    U -->|REST / JSON über Frontend-Proxy| B[Backend]
+    F -->|Reverse Proxy / REST| B[Backend]
     B -->|SQL| P[(PostgreSQL)]
     B -->|HTTPS ab S2| T[Kartenkachel-Dienst]
     B -->|HTTPS ab S6| O[OSM / Overpass]
@@ -29,11 +29,14 @@ Das Frontend wird an den Browser ausgeliefert; der dort ausgeführte JavaScript-
 flowchart TD
     UI[Frontend: UI / Views] --> API[Frontend: API Client]
     MAP[Frontend: Map View] --> API
-    API --> REST[Backend: Inbound REST Adapter / Axum]
+    API --> PROXY[Frontend: Nginx-Reverse-Proxy]
+    PROXY --> REST[Backend: Inbound REST Adapter / Axum]
     REST --> IN[Inbound Ports]
-    IN --> APP[Application / Use Cases]
+    APP[Application / Use Cases] -. implementiert .-> IN
     APP --> DOM[Domain]
     APP --> OUT[Outbound Ports]
+    IN --> DOM
+    OUT --> DOM
     SQL[PostgreSQL Adapter] -. implementiert .-> OUT
     EXT[Externe Adapter] -. implementiert .-> OUT
     SQL --> DB[(PostgreSQL)]
@@ -51,14 +54,14 @@ Pfeile innerhalb der Anwendung zeigen Nutzungs- bzw. Abhängigkeitsbeziehungen; 
 | UI / Views | Treffen, Konto, Orte, später Gruppen und Nachrichten darstellen; Eingaben sammeln |
 | API Client | HTTP-Aufrufe und Bearer-Header; Fehler in UI-Zustände übersetzen |
 | Map View | Leaflet-Karte mit lokalen Bibliotheken; Kachelzugriff über Backend ab S2 |
-| REST Adapter | Routing, DTOs, Eingabeprüfung, Token-Prüfung, HTTP-Fehler, OpenAPI |
+| REST Adapter | Routing, DTOs, Eingabeprüfung, Token-Prüfung, HTTP-Fehler, OpenAPI, Liveness, Readiness und HTTP-Metriken. Axum-Middleware erzeugt Request-IDs und erfasst Telemetrie |
 | Inbound Ports | Aufrufverträge für die Anwendungsfälle |
 | Application | Orchestrierung der Anwendungsfälle, Autorisierung, Transaktionsgrenzen |
 | Domain | Fachmodelle und Regeln, z. B. Teilnehmerlimit und Altersgrenze |
 | Outbound Ports | Verträge für Persistenz, Token/Passwort-Dienste, Karten, Mail und Import |
 | PostgreSQL Adapter | SQLx, Migrationen, Repository- und Transaktionsimplementierung |
 | Externe Adapter | Kartenkacheln, Overpass, Mail; erst in den entsprechenden Slices |
-| Composition Root | Konfiguration, Dependency Injection, Start, Health und Metrics |
+| Composition Root | Konfiguration, Aufbau der Datenbankverbindung, Initialisierung, Dependency Injection und Serverstart. Verdrahtet die DB-Prüfung für die Readiness |
 
 ### Fachliche Module
 
@@ -90,7 +93,7 @@ src/
 doc/current/  # OpenAPI und aktuelle Bausteinsicht
 ```
 
-`core` (Paketname z. B. `stadtconnect-core`) enthält fachliche Module und Ports ohne I/O-Abhängigkeiten; `adapters` hängt von `core` ab; `server` verdrahtet beide. `UnitOfWork`, Repository-Traits, `Clock`, `PasswordHasher`, `TokenGenerator`, `Mailer`, `PlaceSource` und `TileSource` sind geplante Ports. Die Frontend-Dateien `api.js` und `session.js` werden in `api/` eingeordnet; Fachzustand liegt nicht im localStorage. Nur unkritische UI-Filter dürfen dort verbleiben. Ordner entstehen bei Bedarf pro Slice.
+`core` (Paketname `stadtconnect-core`) enthält fachliche Module und Ports ohne I/O-Abhängigkeiten; `adapters` hängt von `core` ab; `server` verdrahtet beide. `UnitOfWork`, Repository-Traits, `Clock`, `PasswordHasher`, `TokenGenerator`, `Mailer`, `PlaceSource` und `TileSource` sind geplante Ports. Die Frontend-Dateien `api.js` und `session.js` werden in `api/` eingeordnet; Fachzustand liegt nicht im localStorage. Nur unkritische UI-Filter dürfen dort verbleiben. Ordner entstehen bei Bedarf pro Slice.
 
 ## 5.3 REST-Schnittstelle (Zielentwurf)
 
@@ -99,14 +102,17 @@ Vertrag: `doc/current/openapi.yaml` (bei Umsetzung aktuell halten) (contract-fir
 
 | Methode und Pfad | Auth | Zweck | FR | Slice |
 |---|---|---|---|---|
-| `GET /health` | – | Bereitschaft für Compose-Healthcheck | – | S1 |
+| `GET/HEAD /health` | – | Interne Liveness des HTTP-Listeners | – | Foundation |
+| `GET/HEAD /ready` | – | Interne Readiness mit Datenbankabfrage für den Compose-Healthcheck | – | Foundation |
+| `GET/HEAD /metrics` | – | Prometheus-Metriken im internen Netz | – | Foundation |
+| `GET/HEAD /api/places` | – | Vollständigen geprüften Ortskatalog abrufen | FR-14 | Foundation |
 | `POST /api/auth/register` | – | Konto anlegen, unter 18 → 400 | FR-18 | S1 |
 | `POST /api/auth/login` | – | Token ausstellen | FR-19 | S1 |
 | `POST /api/auth/logout` | B | Token widerrufen | FR-19 | S1 |
 | `POST /api/auth/email-verification` | – | Bestätigungstoken aus dem Link einlösen | FR-21 | S5 |
-| `GET /api/places?category&district` | – | Ortskatalog, gefiltert | FR-14, FR-15 | S1, S2 |
+| `GET /api/places?category&district` | – | Optionale Filter für den Ortskatalog | FR-15 | S2 |
 | `GET /api/places/{id}` | – | Ortsdetails inkl. geplanter Treffen, fehlende Angaben als `null` | FR-16 | S2 |
-| `GET /api/meetups?type&category&district&date&today` | – | Kommende, nicht abgesagte Treffen einschließlich ausgebuchter Treffen | FR-01, FR-02 | S1, S4 |
+| `GET /api/meetups?type&category&district&date&today` | – | Kommende, nicht abgesagte Treffen einschließlich ausgebuchter Treffen und mit Schnellfilter „Heute“ | FR-01, FR-02 | S1 |
 | `GET /api/meetups/{id}` | – | Treffendetails (auch Ziel des Teilen-Links) | FR-03, FR-11 | S1, S4 |
 | `POST /api/meetups` | B | Treffen anlegen, Host-Teilnahme als Vorschlag | FR-07, FR-08 | S1, S3 |
 | `PATCH /api/meetups/{id}` | B/Host | Zukünftiges Treffen bearbeiten | FR-09 | S3 |

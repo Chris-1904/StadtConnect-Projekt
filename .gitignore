@@ -4,7 +4,13 @@ node_modules/
 playwright-report/
 test-results/
 coverage/
+*.profraw
+*.profdata
 npm-debug.log*
+
+# Rust-Build und lokaler Cargo-Cache
+/src/backend/target/
+/src/backend/.cargo-cache/
 
 # Temporäre Dateien und Python-Cache
 __pycache__/
@@ -21,7 +27,13 @@ __pycache__/
 !.env.example
 !.env.template
 .npmrc
+.netrc
+.pgpass
 .aws/
+.ssh/
+.cargo/credentials
+.cargo/credentials.toml
+secrets/
 credentials.json
 secrets.json
 *.pem

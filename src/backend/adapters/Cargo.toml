@@ -1,0 +1,21 @@
+[package]
+name = "stadtconnect-adapters"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+axum.workspace = true
+chrono.workspace = true
+prometheus.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+stadtconnect-core = { path = "../core" }
+tokio = { workspace = true, features = ["net", "time"] }
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }
+yaml_serde = "0.10"

@@ -1,0 +1,6 @@
+# Testdaten nur im Speicher halten und das persistente Datenbank-Volume ersetzen.
+services:
+  postgres:
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data

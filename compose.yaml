@@ -1,0 +1,81 @@
+name: stadtconnect
+
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: StadtConnect/Dockerfile
+    environment:
+      STADTCONNECT_CARTO_BROWSER_KEY: ${STADTCONNECT_CARTO_BROWSER_KEY:-}
+    ports:
+      - "127.0.0.1:${STADTCONNECT_FRONTEND_PORT:-8000}:8080"
+    networks: [proxy]
+    depends_on:
+      backend:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, wget, -q, -T, "2", -O, /dev/null, "http://127.0.0.1:8080/index.html"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+
+  backend:
+    build:
+      context: .
+      dockerfile: src/backend/Dockerfile
+    init: true
+    environment:
+      STADTCONNECT_HOST: 0.0.0.0
+      STADTCONNECT_PORT: "8080"
+      DATABASE_URL: "postgres://postgres:5432?sslmode=disable"
+      PGDATABASE: ${POSTGRES_DB:-stadtconnect}
+      PGUSER: ${POSTGRES_USER:-stadtconnect}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD für die lokale Datenbank setzen}
+    networks: [proxy, data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: on-failure
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, wget, -q, -T, "4", -O, /dev/null, "http://127.0.0.1:8080/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  postgres:
+    build:
+      context: .
+      dockerfile: src/backend/Dockerfile.postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-stadtconnect}
+      POSTGRES_USER: ${POSTGRES_USER:-stadtconnect}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD für die lokale Datenbank setzen}
+    networks: [data]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql --no-password -h postgres
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Atqc 'SELECT 1' > /dev/null
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 15s
+
+networks:
+  proxy:
+  data:
+    internal: true
+
+volumes:
+  postgres-data:
