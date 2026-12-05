@@ -1,17 +1,24 @@
 mod config;
 
-use std::{io, process::ExitCode};
+use std::{env, io, process::ExitCode, time::Duration};
+
+use chrono::{DateTime, Utc};
+use zeroize::Zeroizing;
 
 use stadtconnect_adapters::{
+    crypto::Argon2id,
     http,
-    postgres::{self, PostgresPlaces},
+    postgres::{self, PostgresAccounts, PostgresPlaces, PostgresRateLimiter},
 };
-use stadtconnect_core::application::ListCatalogPlaces;
+use stadtconnect_core::{
+    application::{ListCatalogPlaces, accounts::RegisterUniversityAccount},
+    ports::time::Clock,
+};
 use tokio::net::TcpListener;
 use tracing::{Level, error, info};
 use tracing_subscriber::{filter::Targets, fmt::writer::MakeWriterExt, layer::SubscriberExt};
 
-use config::Config;
+use config::{Config, RegistrationConfig, invalid, required_env};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -28,7 +35,7 @@ async fn main() -> ExitCode {
     )
     .expect("JSON-Logging einmalig initialisieren");
 
-    match run().await {
+    match run_mode().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             error!(error = %error, "StadtConnect-Server beendet");
@@ -37,27 +44,105 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run() -> io::Result<()> {
+async fn run_mode() -> io::Result<()> {
+    let mut args = env::args_os().skip(1);
+    let mode = args.next();
+    if args.next().is_some() {
+        return Err(invalid(
+            "Erwarteter Startmodus: serve, provision oder migrate",
+        ));
+    }
+    match mode.as_deref().and_then(std::ffi::OsStr::to_str) {
+        None if mode.is_none() => serve().await,
+        Some("serve") => serve().await,
+        Some("provision") => {
+            let url = required_env("DATABASE_URL")?;
+            let migrator = Zeroizing::new(required_env("STADTCONNECT_MIGRATOR_PASSWORD")?);
+            let app = Zeroizing::new(required_env("STADTCONNECT_APP_PASSWORD")?);
+            let bootstrap = env::var("PGPASSWORD").ok().map(Zeroizing::new);
+            if migrator == app
+                || bootstrap
+                    .as_ref()
+                    .is_some_and(|value| value == &migrator || value == &app)
+            {
+                return Err(invalid("PostgreSQL-Rollen benötigen getrennte Passwörter"));
+            }
+            postgres::provision(&url, &migrator, &app)
+                .await
+                .map_err(io::Error::other)?;
+            info!("PostgreSQL-Rollen eingerichtet");
+            Ok(())
+        }
+        Some("migrate") => {
+            let url = required_env("DATABASE_URL")?;
+            let inserted = postgres::migrate(&url).await.map_err(io::Error::other)?;
+            info!(
+                inserted_places = inserted,
+                "PostgreSQL-Migrationen und Ortsimport abgeschlossen"
+            );
+            Ok(())
+        }
+        _ => Err(invalid(
+            "Erwarteter Startmodus: serve, provision oder migrate",
+        )),
+    }
+}
+
+struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> DateTime<Utc> {
+        Utc::now()
+    }
+}
+
+async fn serve() -> io::Result<()> {
     let config = Config::from_env()?;
-    let pool = postgres::connect(&config.database_url)
+    let registration = RegistrationConfig::from_env(config.listen_address)?;
+    let pool = postgres::connect_app(&config.database_url)
         .await
         .map_err(io::Error::other)?;
-    let inserted = postgres::initialize(&pool)
-        .await
-        .map_err(io::Error::other)?;
-    info!(inserted_places = inserted, "Ortsmigrationen abgeschlossen");
+    if !postgres::is_ready(&pool).await {
+        return Err(io::Error::other(
+            "PostgreSQL-Schema oder Anwendungsrechte sind nicht bereit",
+        ));
+    }
 
     let address = config.listen_address;
     let listener = TcpListener::bind(address).await.map_err(|error| {
         io::Error::new(error.kind(), "HTTP-Listener konnte nicht gebunden werden")
     })?;
 
-    info!(%address, "StadtConnect-Server lauscht");
     let places = ListCatalogPlaces::new(PostgresPlaces::new(pool.clone()));
-    let app = http::router(places, move || {
-        let pool = pool.clone();
-        async move { postgres::is_ready(&pool).await }
+    let register = RegisterUniversityAccount::new(
+        PostgresAccounts::new(pool.clone()),
+        Argon2id::new(),
+        PostgresRateLimiter::new(pool.clone(), registration.rate_key, registration.limits),
+        SystemClock,
+        registration.domains,
+    );
+    let cleanup_pool = pool.clone();
+    tokio::spawn(async move {
+        let mut schedule = tokio::time::interval(Duration::from_secs(60));
+        schedule.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            schedule.tick().await;
+            if postgres::clean_expired(&cleanup_pool).await.is_err() {
+                error!("Abgelaufene Registrierungsquoten konnten nicht bereinigt werden");
+            }
+        }
     });
+    let app = http::router_with_registration(
+        places,
+        move || {
+            let pool = pool.clone();
+            async move { postgres::is_ready(&pool).await }
+        },
+        register,
+        registration.http,
+    );
+
+    info!(%address, "StadtConnect-Server lauscht");
     http::serve(listener, app)
         .await
         .map_err(|error| io::Error::new(error.kind(), "HTTP-Server fehlgeschlagen"))

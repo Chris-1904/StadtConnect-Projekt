@@ -1,15 +1,27 @@
 //! PostgreSQL-Adapter für den Ortskatalog und seine Initialisierung.
 
-use std::{fmt, time::Duration};
+use std::{fmt, str::FromStr, time::Duration};
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions, types::Json};
+use sqlx::{
+    ConnectOptions, Executor, PgPool,
+    migrate::Migrator,
+    postgres::{PgConnectOptions, PgPoolOptions},
+    types::Json,
+};
 use stadtconnect_core::{
     domain::{Place, PlaceSource, is_valid_initial_catalog},
     ports::{PlaceReadError, PlaceRepository},
 };
+
+mod accounts;
+mod init;
+mod rate_limits;
+pub use accounts::PostgresAccounts;
+pub use init::{migrate, provision};
+pub use rate_limits::{PostgresRateLimiter, RegistrationLimits, clean_expired};
 
 const CATALOG: &str = include_str!("../../../../../StadtConnect/data/catalog.json");
 const SEED: &str = include_str!("seed_places.sql");
@@ -26,41 +38,43 @@ impl PostgresPlaces {
     }
 }
 
-pub async fn connect(database_url: &str) -> Result<PgPool, InitError> {
+fn options(database_url: &str) -> Result<PgConnectOptions, InitError> {
+    PgConnectOptions::from_str(database_url)
+        .map(ConnectOptions::disable_statement_logging)
+        .map_err(|_| InitError::InvalidUrl)
+}
+
+pub async fn connect_app(database_url: &str) -> Result<PgPool, InitError> {
+    let options = options(database_url)?;
+    if options.get_username() != "stadtconnect_app" {
+        return Err(InitError::Role);
+    }
     PgPoolOptions::new()
         .max_connections(5)
         .acquire_timeout(DATABASE_TIMEOUT)
-        .connect(database_url)
-        .await
-        .map_err(|error| match error {
-            sqlx::Error::Configuration(_) => InitError::InvalidUrl,
-            _ => InitError::Connect,
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                connection
+                    .execute(
+                        "SET search_path = public, pg_temp;
+                                SET lock_timeout = '1s';
+                                SET statement_timeout = '2s';",
+                    )
+                    .await?;
+                Ok(())
+            })
         })
-}
-
-pub async fn initialize(pool: &PgPool) -> Result<u64, InitError> {
-    MIGRATOR.run(pool).await.map_err(|_| InitError::Migrate)?;
-    seed_places(pool, CATALOG).await
+        .connect_with(options)
+        .await
+        .map_err(|_| InitError::Connect)
 }
 
 pub async fn is_ready(pool: &PgPool) -> bool {
-    let query = sqlx::query("SELECT 1").execute(pool);
+    let query = sqlx::query_scalar::<_, bool>(include_str!("readiness.sql")).fetch_one(pool);
     matches!(
         tokio::time::timeout(DATABASE_TIMEOUT, query).await,
-        Ok(Ok(_))
+        Ok(Ok(true))
     )
-}
-
-async fn seed_places(pool: &PgPool, catalog: &str) -> Result<u64, InitError> {
-    validate_seed(catalog)?;
-
-    // Ein INSERT macht die Befüllung atomar. Der Primärschlüssel koordiniert parallele Starts.
-    sqlx::query(SEED)
-        .bind(catalog)
-        .execute(pool)
-        .await
-        .map(|result| result.rows_affected())
-        .map_err(|_| InitError::Seed)
 }
 
 #[derive(Deserialize)]
@@ -91,7 +105,10 @@ fn validate_seed(catalog: &str) -> Result<(), InitError> {
 pub enum InitError {
     InvalidUrl,
     Connect,
+    Role,
+    Provision,
     Migrate,
+    Grants,
     Catalog,
     Seed,
 }
@@ -101,6 +118,9 @@ impl fmt::Display for InitError {
         formatter.write_str(match self {
             Self::InvalidUrl => "DATABASE_URL ist keine gültige PostgreSQL-Verbindungs-URL",
             Self::Connect => "Verbindung zu PostgreSQL konnte nicht hergestellt werden",
+            Self::Role => "Ungültige PostgreSQL-Rolle für den gewählten Betriebsmodus",
+            Self::Provision => "PostgreSQL-Rollen konnten nicht eingerichtet werden",
+            Self::Grants => "PostgreSQL-Anwendungsrechte konnten nicht eingerichtet werden",
             Self::Migrate => "PostgreSQL-Migrationen fehlgeschlagen",
             Self::Catalog => {
                 "Der eingebettete Ortskatalog muss 25 reale Orte mit eindeutigen IDs enthalten"

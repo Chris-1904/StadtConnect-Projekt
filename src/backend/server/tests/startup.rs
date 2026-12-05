@@ -10,7 +10,11 @@ fn start_server(database_url: Option<&str>) -> Output {
     command
         .env_remove("DATABASE_URL")
         .env_remove("STADTCONNECT_HOST")
-        .env_remove("STADTCONNECT_PORT");
+        .env_remove("STADTCONNECT_PORT")
+        .env_remove("STADTCONNECT_PROXY_KEY")
+        .env("STADTCONNECT_AUTH_MODE", "closed-development")
+        .env("STADTCONNECT_RATE_LIMIT_KEY", "00".repeat(32))
+        .env("STADTCONNECT_ORIGIN", "http://127.0.0.1:8000");
     if let Some(url) = database_url {
         command.env("DATABASE_URL", url);
     }
@@ -40,7 +44,7 @@ fn refuses_to_start_when_database_does_not_respond() {
     // Dieser lokale Test-Socket nimmt keine PostgreSQL-Verbindungen an.
     let unresponsive = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!(
-        "postgres://test:phase02-test-only@{}/test",
+        "postgres://stadtconnect_app:phase02-test-only@{}/test",
         unresponsive.local_addr().unwrap()
     );
     let output = start_server(Some(&url));

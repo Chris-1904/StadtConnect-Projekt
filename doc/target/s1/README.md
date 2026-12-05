@@ -7,9 +7,13 @@ S1 umfasst FR-01, FR-02, FR-03, FR-04, FR-05, FR-07, FR-14, FR-18 und FR-19. Die
 - [Persistenz, Datenbankrechte und Core-Module](persistence.md)
 - [Pakete S1.2 bis S1.8 und Release](../../../plan/s1.md) und [Abnahmekriterien](../../../testing/s1-acceptance.md)
 
+## Fortschritt
+
+S1.2 setzt FR-18 als Registrierungs-API mit persistenten Konten im geschlossenen Betrieb um. [Implementierte Architektur](../../current/README.md) · [Implementierter REST-Vertrag](../../current/openapi.yaml) · [Abnahme je Paket](../../../plan/s1.md)
+
 ## Ausgangslage und Anforderungsabgleich
 
-Basis ist der Foundation-Merge `a114a25`. Der Rust-Workspace enthält `core`, `adapters` und `server`. Axum registriert GET und HEAD für `/api/places`, `/health`, `/ready` und `/metrics`. Nginx reicht den fachlichen API-Pfad unter derselben Origin weiter. PostgreSQL hat die fachliche Tabelle `places` mit dem idempotenten Import der 25 realen Katalogorte. Serverstart und Betrieb verwenden derzeit denselben DB-Pool. Konten, Treffen und Teilnahmen des HTML/JS-Prototyps sind browserlokale Demo-Funktionen. Die Phase-0.7-Browserprüfungen dafür belegen die Oberfläche und getrennt den echten Katalogabruf. [Ist-Architektur](../../current/README.md) · [Implementierter Vertrag](../../current/openapi.yaml) · [Phase-0.7-Abnahme](../../../testing/phase-0.7-abnahme.md)
+Historischer Ausgangspunkt von S1.1 ist der Foundation-Merge `a114a25`. Der Rust-Workspace enthält `core`, `adapters` und `server`. Axum registriert GET und HEAD für `/api/places`, `/health`, `/ready` und `/metrics`. Nginx reicht den fachlichen API-Pfad unter derselben Origin weiter. PostgreSQL hat die fachliche Tabelle `places` mit dem idempotenten Import der 25 realen Katalogorte. Serverstart und Betrieb verwenden derzeit denselben DB-Pool. Konten, Treffen und Teilnahmen des HTML/JS-Prototyps sind browserlokale Demo-Funktionen. Die Phase-0.7-Browserprüfungen dafür belegen die Oberfläche und getrennt den echten Katalogabruf. [Ist-Architektur](../../current/README.md) · [Implementierter Vertrag](../../current/openapi.yaml) · [Phase-0.7-Abnahme](../../../testing/phase-0.7-abnahme.md)
 
 | FR | S1-Geltung | Präzisierung gegenüber Foundation und Prototyp |
 |---|---|---|
@@ -34,7 +38,7 @@ FR-21 bleibt als funktionale Anforderung in S5. Die in Phase 0.7 und im Slice-Pl
 | Bereich | Regel |
 |---|---|
 | Zielgruppe und Betrieb | Zielgruppe sind zunächst Studierende der TH Mannheim ab 18. Bis zur E-Mail-Bestätigung in S5 bleibt der Betrieb auf geschlossene Entwicklung und Tests mit synthetischen Konten beschränkt. |
-| E-Mail | Konfigurierbare Freigabeliste mit den zugelassenen Domains `stud.th-mannheim.de` und `stud.hs-mannheim.de`. Die geparste Domain wird exakt mit einem Eintrag verglichen. Fremde Domains, Subdomains und ähnlich geschriebene Domains sind ausgeschlossen. |
+| E-Mail | Konfigurierbare Freigabeliste mit den zugelassenen Domains `stud.th-mannheim.de` und `stud.hs-mannheim.de`. Die geparste Domain wird exakt mit einem Eintrag verglichen. Fremde Domains, Subdomains und ähnlich geschriebene Domains sind ausgeschlossen. Die Mailbox wird außen getrimmt und vollständig ASCII-kleingeschrieben. Punkte und Plus-Aliasse bleiben Bestandteil der Kontoidentität. |
 | Alter | Mindestalter 18 anhand des aktuellen Berliner Kalenderdatums. Geburtsdatum ist ein Kalenderdatum, unabhängig von der Browserzeitzone. |
 | Passwort | 15 bis 128 Zeichen. Sonderzeichen, Großbuchstaben und Zahlen sind optional. Argon2id mit individuellem Salt. |
 | Sichtbarkeit | Als öffentliches Kontofeld erscheint ausschließlich der Anzeigename. E-Mail und Geburtsdatum sind privat. |
@@ -47,15 +51,15 @@ FR-21 bleibt als funktionale Anforderung in S5. Die in Phase 0.7 und im Slice-Pl
 - Der fachliche Tag ist `Europe/Berlin`. Der Core verwendet eine injizierbare Uhr und IANA-Zeitzonenregeln. Alter und Listenvorschau verwenden pro Vorgang einen festen Zeitwert. Bei Mutationen entscheidet die Zeit nach Sperrerwerb an der fachlichen Entscheidungsstelle. Startgleichheit zählt als begonnen. Damit gilt für Liste und Teilnahme jeweils `startsAt > jetzt`.
 - `date` ist ein lokales Datum `YYYY-MM-DD`. `today=true` bestimmt dieses Datum serverseitig aus dem Berliner Kalendertag. Beide Filter schneiden den Bereich von lokaler Mitternacht einschließlich bis zur nächsten lokalen Mitternacht ausschließlich mit der Bedingung für zukünftige Treffen. Die Grenzen werden einzeln in UTC umgerechnet. Zeitumstellungstage haben 23 oder 25 Stunden. Für den 29. März 2026 gilt `[2026-03-28T23:00:00Z, 2026-03-29T22:00:00Z)`. Für den 25. Oktober 2026 gilt `[2026-10-24T22:00:00Z, 2026-10-25T23:00:00Z)`.
 - Lokale Formulareingaben beziehen sich auf Berlin, unabhängig von der Systemzeitzone des Browsers. Im Frühjahr existiert etwa `2026-03-29 02:30` nicht. Das Formular verlangt eine gültige Eingabe. Im Herbst hat etwa `2026-10-25 02:30` zwei Ergebnisse. Nutzer wählen explizit MESZ (`00:30Z`) oder MEZ (`01:30Z`). Der Client übermittelt den gewählten UTC-Zeitpunkt. Ende und Start werden als Instants verglichen. Die lokale Uhrzeitanzeige kann dabei zweimal denselben Wert zeigen.
-- Kalenderdaten werden gregorianisch validiert. Der 29. Februar existiert in Schaltjahren, etwa 2000, und entfällt etwa 2100. Zukünftige Geburtsdaten sind ungültig. Eine Person mit Geburtstag an diesem Berliner Kalendertag ist ab Mitternacht volljährig, sofern der 18. Geburtstag erreicht ist. **Vorschlag für am 29. Februar Geborene.** In einem Nichtschaltjahr gilt der 1. März als Altersstichtag. Beispiel `2008-02-29` → `2026-03-01`.
+- Kalenderdaten werden gregorianisch validiert. Der 29. Februar existiert in Schaltjahren, etwa 2000, und entfällt etwa 2100. Zukünftige Geburtsdaten sind ungültig. Eine Person mit Geburtstag an diesem Berliner Kalendertag ist ab Mitternacht volljährig, sofern der 18. Geburtstag erreicht ist. Für am 29. Februar Geborene gilt in Nichtschaltjahren der 1. März als Altersstichtag. Beispiel `2008-02-29` → `2026-03-01`.
 - Sitzungsdauer ist eine verstrichene Dauer von 86 400 Sekunden ab Ausstellung. Ein Berliner Sommerzeitwechsel ändert sie nicht. `now >= expiresAt` beendet die Gültigkeit. UTC-Syntax und Präzision sind im [API-Entwurf](api.md#konventionen) beschrieben.
 
 ## Abstimmung je Paket
 
 | Vorschlag oder offene Entscheidung | Entscheidung spätestens |
 |---|---|
-| Schaltjahr-Altersstichtag, Behandlung der Groß-/Kleinschreibung im E-Mail-Lokalteil, Feld-/Bytegrenzen, Dubletten-Antwort und Kontodatenaufbewahrung | S1.2 für den geschlossenen Betrieb. Lösch- und Aufbewahrungskonzept für echte Daten vor öffentlichem Betrieb. |
-| Bearer-Laufzeit, Cookie- und CSRF-Mechanik, Ablehnung der sechsten Anmeldung, Quoten und Datenbankrollen | Rollen in S1.2, Sitzungsdetails in S1.3. |
+| Kontodatenaufbewahrung und Umgang mit Account-Enumeration im öffentlichen Betrieb | Vor Freigabe mit S5. Im geschlossenen S1.2-Betrieb liefern Dubletten `409 EMAIL_ALREADY_REGISTERED` mit allgemeiner Meldung und ohne Kontodaten. |
+| Bearer-Laufzeit, Cookie- und CSRF-Mechanik, Ablehnung der sechsten Anmeldung, Quoten und Datenbankrollen | Rollen in S1.2 umgesetzt. Sitzungsdetails in S1.3. |
 | Sichtbarkeit begonnener Treffen per ID, Zusammenwirken von Datum und Heute, Paging, Kategoriewerte und Trefffelder | S1.4. |
 | Statuscodes bei Wiederholungen und privater Lesepfad für die eigene Teilnahme | S1.6. |
 | Technische Integration der bestehenden Zusatzfilter und Demo-Ansichten, CSP für den Kartenbestand und IANA-Zeitbibliothek im Browser | S1.7. |

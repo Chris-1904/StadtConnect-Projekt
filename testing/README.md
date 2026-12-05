@@ -7,13 +7,13 @@ Die [Testmatrix](requirements.md) ordnet die Prüfungen den Anforderungen FR-01 
 | Ebene | Aufruf | Gegenstand und Testdaten |
 |---|---|---|
 | Statische Prüfung | `make check` | Rust-Formatierung, Cargo-Check aller Targets und Clippy mit Warnungen als Fehler. |
-| Unit, Backend-Logik | `make coverage` innerhalb von `make unit-tests` | Bibliotheks-Unit-Tests von `stadtconnect-core`. Der Katalog-Anwendungsfall verwendet einen Repository-Ersatz, die Regel zur Erstbefüllung verwendet synthetische Orts-IDs. |
+| Unit, Backend-Logik | `make coverage` innerhalb von `make unit-tests` | Bibliotheks-Unit-Tests von `stadtconnect-core`. Der Katalog-Anwendungsfall verwendet einen Repository-Ersatz, die Regel zur Erstbefüllung verwendet synthetische Orts-IDs. Kontoregeln und Registrierung verwenden eine feste Uhr und Port-Fakes. |
 | Unit und Prozessintegration, Backend | `make unit-tests` | Regulärer Cargo-Workspace-Lauf. Zusätzlich zum Core prüft er Adaptercode, Konfiguration und den Start des Server-Binaries in Subprozessen. Der Test mit echter PostgreSQL-Instanz läuft im Integrationsziel. |
 | Unit und lokale Datenprüfung, Frontend | `make unit-tests` | JavaScript-Syntax, Geometrie, Ortsinformationen und Python-Extraktion anhand lokaler Dateien. |
 | API-Vertrag im Prozess | `make unit-tests` | Axum-Router mit Ersatz für Anwendungsport und DB-Readiness. Prüft Methoden, Statuscodes, Antworten, Request-IDs und Metriken. Antworten werden in den Vertragstests gezielt mit [OpenAPI](../doc/current/openapi.yaml) abgeglichen. |
-| Integration mit PostgreSQL | `make integration-tests` | Isolierte PostgreSQL-Instanz im Arbeitsspeicher. Prüft Migrationen, parallele und erneute Initialisierung, die Katalogdaten, Readiness sowie den echten Leseadapter mit dem Axum-Router. |
+| Integration mit PostgreSQL | `make integration-tests` | Isolierte PostgreSQL-Instanz im Arbeitsspeicher. Prüft Migrationen, parallele und erneute Initialisierung, die Katalogdaten, Readiness, Rollen, Registrierung und gemeinsame Quoten mit separaten Datenbankverbindungen. |
 | Lokaler Browser | `make e2e-tests` | Playwright lädt den Prototyp mit Demo-Zustand, lokalen Daten und simulierten Dienstantworten. Prüft Interaktionen, Mobilansichten und Fehlerfälle. |
-| End-to-End und Betrieb | `make e2e-tests` | Playwright lädt das Frontend über Nginx und ruft getrennt den Ortskatalog über dieselbe Origin ab. Ein Stack-Test prüft zusätzlich Metriken, Request-ID-Korrelation, Datenschutz und Wiederherstellung nach einer pausierten Datenbank. Die fachlichen Abläufe über UI, API und Datenbank wachsen pro Slice. |
+| End-to-End und Betrieb | `make e2e-tests` | Playwright lädt das Frontend über Nginx und ruft getrennt den Ortskatalog über dieselbe Origin ab. Ein Stack-Test prüft zusätzlich Metriken, Request-ID-Korrelation, Datenschutz und Wiederherstellung nach einer pausierten Datenbank. Der Registrierungs-Smoke nutzt Nginx und zwei echte Backend-Prozesse. Synthetische Konten werden ausschließlich in der flüchtigen Testdatenbank angelegt. |
 
 `make test` startet alle Pflichtprüfungen mit GNU Make im Keep-going-Modus. Unabhängige Ziele laufen nach einem Fehler weiter. Jeder fehlgeschlagene Pflichtschritt führt zu einem von null verschiedenen Exit-Code. Laufprotokolle der Frontend-Tests liegen in `StadtConnect/tests/artifacts/`. Die Docker-Tests verwenden pro Lauf ein eigenes Compose-Projekt und dynamische Loopback-Ports. Sie entfernen ihre Container und Netzwerke und behalten vorhandene Docker-Volumes.
 
@@ -38,8 +38,8 @@ openapi-spec-validator doc/current/openapi.yaml doc/target/s1/openapi.yaml
 
 `cargo-llvm-cov` 0.9.3 verwendet LLVM Source-Based Coverage aus der Rust-Komponente `llvm-tools-preview`. Gemessen werden die ausführbaren Quellzeilen des gesamten produktiven Crates `stadtconnect-core` unter `src/backend/core/src/`:
 
-- `core::domain` enthält `Place`, `PlaceSource` und die Regel, dass der initiale Katalog genau 25 reale Orte mit eindeutigen IDs enthält.
-- `core::application` enthält `ListCatalogPlaces`, den read-only Anwendungsfall für den Katalog.
+- `core::domain` enthält die Katalogregel und die Account-Validierung für Anzeigename, Mailbox, Geburtsdatum und Passwortlänge.
+- `core::application` enthält `ListCatalogPlaces` und den Registrierungsanwendungsfall.
 - `core::ports` definiert die Ein- und Ausgabeports und fachlichen Lesefehler. Deklarationen ohne ausführbare Zeilen tragen keine Zeilen zur Quote bei. Das gilt auch für das Crate-Wurzelmodul und reine Datendeklarationen.
 
 Der PostgreSQL-Adapter interpretiert die JSON-Schemaversion und persistiert den validierten Katalog. Sein technischer Code, SQL-Constraints, HTTP-Mapping, Middleware und Serverstart werden in den jeweiligen Prüfungen abgedeckt. Tests für diese Schichten laufen außerhalb der Coverage-Messung, ebenso Browser und E2E. Es gibt keine projektspezifische Ausschlussliste. Unit-Testcode liegt in `tests.rs`, die cargo-llvm-cov standardmäßig aus der Auswertung nimmt. Neue produktive Core-Module fallen automatisch in den Messbereich. Neue Fachregeln gehören in den Core.
@@ -56,7 +56,7 @@ Jeder Lauf erhebt neue Profile im separaten Core-Unit-Build-Verzeichnis `src/bac
 
 ### Negativprobe für die Mindestgrenze
 
-Der folgende Diagnosebefehl misst absichtlich nur die Domänen-Tests. Der Core bleibt vollständig instrumentiert, die Anwendungsfälle bleiben in diesem Lauf unausgeführt. Aktuell deckt die Auswahl 7 von 14 Zeilen ab, und der Befehl endet mit Status 1. Das Diagnoseprofil bleibt vom Pflichtlauf getrennt.
+Der folgende Diagnosebefehl misst absichtlich nur die Domänen-Tests. Der Core bleibt vollständig instrumentiert, die Anwendungsfälle bleiben in diesem Lauf unausgeführt. Die Auswahl lässt den Anwendungsfall aus und der Befehl endet mit Status 1. Das Diagnoseprofil bleibt vom Pflichtlauf getrennt.
 
 ```sh
 CARGO_LLVM_COV_TARGET_DIR="$PWD/src/backend/target/llvm-cov-gate-check" \
@@ -69,3 +69,12 @@ Die Fehlerweitergabe des gesamten Pflichtlaufs lässt sich auf dem Host mit `STA
 ## Optionale externe Prüfungen
 
 `npm --prefix StadtConnect run test:live` prüft echte CARTO-Kacheln im Browser und die Antworten von CARTO und Overpass. Die CARTO-Prüfungen benötigen `STADTCONNECT_CARTO_BROWSER_KEY` im Prozessumfeld. Die Overpass-Probe läuft auch ohne Karten-Schlüssel. Verfügbarkeit, Antwortformate und Limits externer Dienste schwanken. Die lokalen Pflichtprüfungen simulieren Dienste und führen keine Live-Abfragen gegen CARTO oder Overpass aus. Abhängigkeiten und Container-Images können beim ersten Aufbau einen Netzzugriff erfordern.
+
+## Argon2id-Laufzeit
+
+Die Referenzmessung wärmt einen Hash auf. Danach werden 20 einzelne Aufrufe und zehn Paare mit zwei gleichzeitig beauftragten Hashes im Release-Build gemessen. Die Messzeit umfasst den Aufruf des Blocking-Pfads. Minimum, Median, 95. Perzentil und Maximum werden in Millisekunden ausgegeben.
+
+```sh
+cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters \
+  --release argon2id_release_benchmark -- --ignored --nocapture
+```

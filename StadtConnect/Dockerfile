@@ -4,6 +4,7 @@ RUN apk upgrade --no-cache
 USER 101
 COPY StadtConnect/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --chmod=755 StadtConnect/docker/map-config.sh /docker-entrypoint.d/40-map-config.sh
+COPY --chmod=755 StadtConnect/docker/proxy-config.sh /docker-entrypoint.d/41-proxy-config.sh
 COPY StadtConnect/index.html StadtConnect/styles.css StadtConnect/app.js StadtConnect/geo.js StadtConnect/place-info.js StadtConnect/place-data.js /srv/stadtconnect/
 COPY StadtConnect/data/catalog.js StadtConnect/data/QUELLEN.md /srv/stadtconnect/data/
 COPY StadtConnect/assets/vendor/leaflet/leaflet.css StadtConnect/assets/vendor/leaflet/leaflet.js /srv/stadtconnect/assets/vendor/leaflet/

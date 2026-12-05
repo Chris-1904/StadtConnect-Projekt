@@ -4,6 +4,14 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+argon2.workspace = true
+rand_core = { version = "0.6", features = ["getrandom"] }
+mime = "0.3"
+hmac.workspace = true
+http-body-util = "0.1"
+sha2.workspace = true
+subtle = "2"
+zeroize.workspace = true
 axum.workspace = true
 chrono.workspace = true
 prometheus.workspace = true
@@ -11,7 +19,7 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 stadtconnect-core = { path = "../core" }
-tokio = { workspace = true, features = ["net", "time"] }
+tokio = { workspace = true, features = ["net", "time", "sync"] }
 tracing.workspace = true
 uuid.workspace = true
 

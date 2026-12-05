@@ -1,7 +1,7 @@
 openapi: 3.1.2
 info:
   title: StadtConnect Mannheim API
-  version: 0.5.0
+  version: 0.6.0
   description: Der lokale Compose-Stack stellt die fachliche API über Nginx bereit. Liveness, Readiness und Metriken sind direkt am Backend erreichbar. Für jede vom Backend verarbeitete Anfrage erzeugt es eine neue Request-ID und gibt sie als X-Request-ID zurück.
 servers:
   - url: http://127.0.0.1:8000
@@ -47,7 +47,7 @@ paths:
     get:
       operationId: getReadiness
       summary: Datenbankbezogene Readiness des Backends prüfen
-      description: Nach abgeschlossener Initialisierung prüft das Backend die Datenbank mit einer SQL-Abfrage. Die gesamte Prüfung hat ein Zeitlimit von drei Sekunden.
+      description: Nach Provisioning und Migration prüft das Backend App-Rolle, Rechte, Registrierungsschema und vollständigen Katalog. Die gesamte Prüfung hat ein Zeitlimit von drei Sekunden.
       responses:
         '200':
           description: Die Datenbankabfrage war erfolgreich.
@@ -196,7 +196,72 @@ paths:
           headers:
             X-Request-ID:
               $ref: '#/components/headers/RequestId'
+  /api/auth/register:
+    post:
+      operationId: registerAccount
+      summary: Synthetisches Konto im lokalen Entwicklungsstack registrieren
+      description: >
+        Akzeptiert ein JSON-Objekt bis 8192 Byte ohne Query-Parameter. Der Server prüft die konfigurierte
+        Origin und gemeinsame Quoten, normalisiert die Mailbox und berechnet das Mindestalter anhand
+        des aktuellen Kalenderdatums in Europe/Berlin. Die Registrierung erzeugt keine Sitzung.
+        Andere Methoden am selben Pfad erhalten 405, Allow POST und METHOD_NOT_ALLOWED.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Intent'
+        - $ref: '#/components/parameters/FetchSite'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+      responses:
+        '201':
+          description: Konto angelegt
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisteredAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '409':
+          $ref: '#/components/responses/EmailConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: Konfigurierte eigene Origin mit exaktem Schema, Host und Port.
+      schema: {type: string}
+    Intent:
+      name: X-StadtConnect-Intent
+      in: header
+      required: true
+      schema: {const: same-origin}
+    FetchSite:
+      name: Sec-Fetch-Site
+      in: header
+      description: Ein vorhandener Fetch-Metadata-Header muss Same-Origin signalisieren.
+      schema: {const: same-origin}
   headers:
     RequestId:
       description: Vom Backend erzeugte UUID v4. Ein mitgesendeter gleichnamiger Header wird ersetzt.
@@ -204,7 +269,87 @@ components:
       schema:
         type: string
         format: uuid
+    NoStore:
+      required: true
+      schema: {const: no-store}
+    RetryAfter:
+      required: true
+      schema: {type: integer, minimum: 1}
+      description: Ganze Sekunden bis zum maßgeblichen Fensterende.
   schemas:
+    Uuid:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    CalendarDate:
+      type: string
+      format: date
+      pattern: '^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    UtcInstant:
+      type: string
+      format: date-time
+      pattern: '^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\.[0-9]{1,6})?Z$'
+    DisplayName:
+      type: string
+      minLength: 1
+      maxLength: 80
+    Email:
+      type: string
+      writeOnly: true
+      description: ASCII-Dot-Atom-Mailbox mit bis zu 254 Byte nach Trim, exakt freigegebene Domain und Kleinschreibung für die Kontoidentität.
+    Password:
+      type: string
+      minLength: 15
+      maxLength: 128
+      writeOnly: true
+    RegisteredAccount:
+      type: object
+      required: [id, displayName, createdAt]
+      properties:
+        id: {$ref: '#/components/schemas/Uuid'}
+        displayName: {$ref: '#/components/schemas/DisplayName'}
+        createdAt: {$ref: '#/components/schemas/UtcInstant'}
+      additionalProperties: false
+    Registration:
+      type: object
+      required: [displayName, email, birthDate, password]
+      properties:
+        displayName:
+          type: string
+          description: Ein bis 80 Unicode-Skalarwerte nach Trim. Steuerzeichen werden abgelehnt.
+        email: {$ref: '#/components/schemas/Email'}
+        birthDate: {$ref: '#/components/schemas/CalendarDate'}
+        password: {$ref: '#/components/schemas/Password'}
+      additionalProperties: false
+    FieldError:
+      type: object
+      required: [location, field, code, message]
+      properties:
+        location: {const: body}
+        field:
+          type: string
+          description: JSON Pointer relativ zur angegebenen Eingabequelle.
+          pattern: '^(/([^~/]|~[01])*)*$'
+        code:
+          enum: [REQUIRED, INVALID_FORMAT, OUT_OF_RANGE, EMAIL_DOMAIN_NOT_ALLOWED, BIRTH_DATE_IN_FUTURE, MINIMUM_AGE_NOT_MET, PASSWORD_LENGTH_INVALID]
+        message: {type: string}
+      additionalProperties: false
+    Problem:
+      type: object
+      required: [type, title, status, code, requestId]
+      properties:
+        type: {type: string, format: uri, pattern: '^urn:stadtconnect:problem:[a-z0-9-]+$'}
+        title: {type: string}
+        status: {type: integer, minimum: 400, maximum: 599}
+        code: {type: string, pattern: '^[A-Z][A-Z0-9_]*$'}
+        requestId: {$ref: '#/components/schemas/Uuid'}
+        detail: {type: string}
+        instance: {type: string, format: uri}
+        errors:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/FieldError'}
+      additionalProperties: false
     Place:
       type: object
       description: Ortsdatensatz aus dem geprüften Katalog. Quellenabhängige Zusatzattribute können vorhanden sein. Leere Texte und fehlende optionale Felder bleiben wie in der Quelle erhalten.
@@ -300,3 +445,144 @@ components:
       properties:
         type: { type: string, enum: [Point, Polygon, MultiPolygon] }
         coordinates: { type: array }
+
+  responses:
+    BadRequest:
+      description: Ungültige Anfrage
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 400
+              code:
+                enum:
+                  - MALFORMED_REQUEST
+                  - VALIDATION_FAILED
+    CsrfRejected:
+      description: Browseranfrage abgelehnt
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 403
+              code:
+                enum:
+                  - CSRF_REJECTED
+    EmailConflict:
+      description: Allgemeiner Registrierungskonflikt ohne Kontodaten.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 409
+              code:
+                enum:
+                  - EMAIL_ALREADY_REGISTERED
+    PayloadTooLarge:
+      description: Anfragekörper zu groß
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 413
+              code:
+                enum:
+                  - PAYLOAD_TOO_LARGE
+    UnsupportedMediaType:
+      description: JSON als Anfrageformat erforderlich
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 415
+              code:
+                enum:
+                  - UNSUPPORTED_MEDIA_TYPE
+    RateLimited:
+      description: Anfragelimit erreicht
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 429
+              code:
+                enum:
+                  - RATE_LIMITED
+    InternalError:
+      description: Interner Fehler
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 500
+              code:
+                enum:
+                  - INTERNAL_ERROR
+    ServiceUnavailable:
+      description: Vorübergehend nicht verfügbar
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 503
+              code:
+                enum:
+                  - SERVICE_UNAVAILABLE

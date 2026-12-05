@@ -8,8 +8,21 @@ esac
 
 cd "$(dirname "$0")/.."
 docker info --format '{{.ServerVersion}}' >/dev/null
-POSTGRES_PASSWORD=$(python3 -c 'from secrets import token_hex; print(token_hex(24))')
-export POSTGRES_PASSWORD
+random_key() {
+    python3 -c 'from secrets import token_hex; print(token_hex(32))'
+}
+
+POSTGRES_PASSWORD=$(random_key)
+STADTCONNECT_MIGRATOR_PASSWORD=$(random_key)
+STADTCONNECT_APP_PASSWORD=$(random_key)
+STADTCONNECT_RATE_LIMIT_KEY=$(random_key)
+STADTCONNECT_PROXY_KEY=$(random_key)
+export POSTGRES_PASSWORD STADTCONNECT_MIGRATOR_PASSWORD STADTCONNECT_APP_PASSWORD
+export STADTCONNECT_RATE_LIMIT_KEY STADTCONNECT_PROXY_KEY
+export STADTCONNECT_ORIGIN=http://127.0.0.1:8000 STADTCONNECT_AUTH_MODE=closed-development
+export STADTCONNECT_UNIVERSITY_DOMAINS=stud.th-mannheim.de,stud.hs-mannheim.de
+export STADTCONNECT_REGISTER_CLIENTS_PER_HOUR=5 STADTCONNECT_REGISTER_EMAILS_PER_HOUR=3
+export STADTCONNECT_REGISTER_GLOBAL_PER_MINUTE=30
 export POSTGRES_USER=stadtconnect POSTGRES_DB=stadtconnect
 export POSTGRES_TEST_PORT=0 STADTCONNECT_FRONTEND_PORT=0
 
@@ -50,9 +63,32 @@ if [ "$suite" = integration ]; then
         postgres_migration_seed_and_places_api -- --ignored
 else
     export STADTCONNECT_CARTO_BROWSER_KEY=synthetic-browser-key
-    compose "$@" up -d --build --wait
+    # Ein fehlgeschlagener Init-Dienst muss die Freigabe des Backends blockieren.
+    if compose "$@" -f - up -d --build --wait <<'YAML'
+services:
+  migrate:
+    environment:
+      PGUSER: stadtconnect_app
+YAML
+    then
+        printf '%s\n' 'Ein absichtlich fehlerhafter Migrationsdienst wurde akzeptiert' >&2
+        exit 1
+    fi
+    if [ -n "$(compose "$@" ps --status running -q backend)" ]; then
+        printf '%s\n' 'Das Backend läuft trotz fehlerhafter Migration' >&2
+        exit 1
+    fi
+    compose "$@" up -d --wait
     address=$(compose "$@" port frontend 8080)
+    # Der Browser sendet bei POST die echte Origin einschließlich des dynamischen Ports.
+    export STADTCONNECT_ORIGIN="http://$address"
+    compose "$@" up -d --wait --no-deps backend
     npm --prefix StadtConnect run test:compose -- "http://$address"
     python3 scripts/test-observability.py "http://$address" \
+        docker compose --env-file /dev/null --project-name "$project" "$@"
+    compose "$@" up -d --wait --scale backend=2
+    # Browser- und Proxy-Nachweise beginnen jeweils mit frischen Quoten.
+    compose "$@" exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql --no-password -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "DELETE FROM rate_limit_buckets"' >/dev/null
+    python3 scripts/test-registration.py "http://$address" \
         docker compose --env-file /dev/null --project-name "$project" "$@"
 fi

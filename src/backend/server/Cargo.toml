@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+url.workspace = true
+chrono.workspace = true
+zeroize.workspace = true
+hex = "0.4"
 stadtconnect-adapters = { path = "../adapters" }
 stadtconnect-core = { path = "../core" }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }

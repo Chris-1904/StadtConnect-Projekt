@@ -1,6 +1,6 @@
 # S1 · Rust-Core und PostgreSQL-Entwurf
 
-Module, Tabellendefinitionen und Rechte sind Planungsstand. Die S1.1-Dokumentation enthält keine ausführbare Migration.
+Die Registrierung, das Konto- und Quotenschema sowie die S1.2-Rollen sind umgesetzt. Die Sitzungs-, Treffens- und Teilnahmeentwürfe beschreiben spätere Pakete.
 
 ## Core-Module und Ports
 
@@ -8,7 +8,7 @@ Die vorhandenen `core::domain`, `core::application` und `core::ports` bleiben de
 
 | Pfad unter `src/backend/core/src/` | Inhalt |
 |---|---|
-| `domain/accounts.rs` | `UserId`, Anzeigename, normalisierte Hochschuladresse, Domainpolitik, Geburtsdatum und Altersprüfung, Passwortlängenregel. |
+| `domain/accounts.rs` (S1.2) | `UserId`, Anzeigename, normalisierte Hochschuladresse, Domainpolitik, Geburtsdatum und Altersprüfung, Passwortlängenregel. |
 | `domain/sessions.rs` | `SessionId`, Sitzungsdauer, Ablauf und Obergrenze aktiver Sitzungen. Getrennte Typen für Bearer- und Restore-Digests schützen die Credential-Zuordnung. |
 | `domain/meetups.rs` | `MeetupId`, Treffensart, Kategorie, Zeitintervall und Kapazität, Übereinstimmung von Treffensart und Ortskategorie, Berliner Datumsfenster. `PlaceId` nutzt die vorhandene Text-Identität des Katalogs. |
 | `domain/participations.rs` | Host-Teilnahme, Beitritts- und Rückzugsentscheidung, Frist, freie Plätze, Duplikat- und Berechtigungsfehler. |
@@ -25,12 +25,12 @@ Alle Felder sind `NOT NULL`, sofern ausdrücklich nullable. UUIDs sind zufällig
 
 | Tabelle | Felder und Datentypen | Schlüssel und Constraints |
 |---|---|---|
-| `users` | `id uuid`, `display_name text`, `email_normalized text`, `birth_date date`, `password_hash text`, `created_at timestamptz` | PK `id`. UNIQUE `email_normalized` mit deterministischer, bytegenauer Vergleichssemantik für kanonisches ASCII. CHECKs für Anzeigenamen mit 1–80 Zeichen nach Trim, E-Mails mit 3–254 Byte, endliche Geburts- und Erstellungsdaten und nicht leere Hashes. Adressformat, Domain, PHC und Alter prüft die Anwendung. S5 kann ein Bestätigungsfeld ergänzen. |
+| `users` (S1.2) | `id uuid`, `display_name text`, `email_normalized text`, `birth_date date`, `password_hash text`, `created_at timestamptz` | PK `id`. UNIQUE `email_normalized` mit deterministischer, bytegenauer Vergleichssemantik für kanonisches ASCII. CHECKs für Anzeigenamen mit 1–80 Zeichen nach Trim, E-Mails mit 3–254 Byte, endliche Geburts- und Erstellungsdaten und nicht leere Hashes. Adressformat, Domain, PHC und Alter prüft die Anwendung. S5 kann ein Bestätigungsfeld ergänzen. |
 | `sessions` | `id uuid`, `user_id uuid`, `restore_token_hash bytea`, `created_at timestamptz`, `expires_at timestamptz` | PK `id`. FK `user_id → users.id ON DELETE CASCADE`. UNIQUE `restore_token_hash`, Hashlänge 32 Byte. CHECK `expires_at = created_at + interval '24 hours'`. Index `(user_id, expires_at)` für aktive Sitzungen, `(expires_at)` für Cleanup. Delete ist Widerruf. |
 | `session_access_tokens` | `token_hash bytea`, `session_id uuid`, `issued_at timestamptz`, `expires_at timestamptz` | PK `token_hash`, Hashlänge 32 Byte. FK `session_id → sessions.id ON DELETE CASCADE`. CHECK `issued_at < expires_at` und maximal die abgestimmte Bearer-Dauer. Indizes `(session_id, expires_at)` und `(expires_at)`. Das Minimum aus Bearer-Dauer und Sitzungsende wird bei Ausgabe unter Sperre angewandt. Die Prüfung kontrolliert bei jeder Nutzung beide Ablaufwerte. |
 | `meetups` | `id uuid`, `host_id uuid`, `place_id text`, `kind text`, `category text`, `title text`, `description text NULL`, `starts_at timestamptz`, `ends_at timestamptz NULL`, `meeting_point text`, `max_participants smallint`, `level text NULL`, `topic text NULL`, `created_at timestamptz` | PK `id`. FK `host_id → users.id ON DELETE RESTRICT`, `place_id → places.id ON DELETE RESTRICT`. CHECKs für `kind IN ('sport','study')`, 2–50 Plätze, `starts_at > created_at`, `ends_at IS NULL OR ends_at > starts_at` und Textgrenzen aus Vertrag. CHECK für Sportniveau und Lernpflichtfeld mit explizitem `IS NOT NULL` bei Pflichtwerten, Kategorie passend zur Art. Die Zugehörigkeit zu `places.categories` prüft die Anwendung. Der Bezirk kommt aus `places.district`. Indizes `(starts_at, id)`, `(place_id)`, `(host_id)`. |
 | `participations` | `meetup_id uuid`, `user_id uuid`, `joined_at timestamptz` | PK `(meetup_id, user_id)`. FK `meetup_id → meetups.id ON DELETE CASCADE`, `user_id → users.id ON DELETE RESTRICT`. Index `(user_id, meetup_id)`. Jede Zeile bestätigt einen Platz. Ergänzend erst nach beiden Tabellendefinitionen FK `meetups(id, host_id) → participations(meetup_id, user_id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED`, damit beim Commit jedes Treffen die eigene Host-Teilnahme enthält. |
-| `rate_limit_buckets` | `scope text`, `key_digest bytea`, `window_started_at timestamptz`, `expires_at timestamptz`, `used integer` | Vorschlag für zentralen Limiter. PK `(scope, key_digest, window_started_at)`. CHECKs für bekannte Scopes, 32-Byte-Schlüssel, `used > 0` und Ablauf nach Fensterbeginn. Index `(expires_at)`. Atomare Reservierung mit parametergebundenem UPSERT und Quotenbedingung. |
+| `rate_limit_buckets` (S1.2) | `scope text`, `key_digest bytea`, `window_started_at timestamptz`, `expires_at timestamptz`, `used integer` | Zentraler Registrierungs-Limiter. PK `(scope, key_digest, window_started_at)`. CHECKs für bekannte Scopes, 32-Byte-Schlüssel, `used > 0` und Ablauf nach Fensterbeginn. Index `(expires_at)`. Atomare Reservierung mit parametergebundenem UPSERT und Quotenbedingung. |
 
 Die zusammengesetzte Host-Referenz schützt auch vor versehentlicher Löschung des Hosts durch einen Schreibfehler im Adapter. Kapazität und Sitzungsanzahl betreffen mehrere Zeilen. Sie werden über die folgenden Transaktionen durchgesetzt. Aufbewahrung und Löschung werden für den späteren personenbezogenen Betrieb mit S5 abgestimmt. Abgelaufene Auth-Zeilen und Limit-Buckets werden in begrenzten, konkurrenzsicheren Batches bereinigt. Ihre Wirksamkeit endet unabhängig vom Cleanup bei Ablauf.
 
@@ -43,6 +43,19 @@ Die zusammengesetzte Host-Referenz schützt auch vor versehentlicher Löschung d
 - Listen lesen Treffendaten und Platzanzahl in einem konsistenten Statement-Snapshot. Alle kapazitätsverändernden Folgeslices verwenden dieselbe Treffenssperre. Bei Sperrzeitlimit, DB-Verlust oder nicht sicher feststellbarem Commit liefert der Adapter 503. Ein Retry nach unbekanntem Commit wird nicht automatisch als neuer Schreibvorgang ausgeführt. Der Client kann den Zustand gezielt neu laden. [PostgreSQL Isolation](https://www.postgresql.org/docs/17/transaction-iso.html) · [PostgreSQL Sperren](https://www.postgresql.org/docs/17/explicit-locking.html)
 
 ## Rollen und Startreihenfolge
+
+### S1.2 umgesetzte Rechte
+
+| Identität | Rechte im dedizierten lokalen Stack |
+|---|---|
+| Bootstrap (`POSTGRES_USER`, bisheriger initialer DB-Nutzer) | DB-Eigentümer und Superuser. PostgreSQL-Entrypoint, DB-Healthcheck und der Dienst `provision` nutzen diese Identität. Provisioning führt Rollen- und Ownership-Übernahme transaktional aus. |
+| `stadtconnect_owner` | `NOLOGIN`, Eigentümer von `public`, `places`, `_sqlx_migrations`, `users` und `rate_limit_buckets`. Keine administrativen Rollenattribute. |
+| `stadtconnect_migrator` | `CONNECT`, `SET ROLE stadtconnect_owner` ohne Vererbung oder Weitergaberecht. SQLx-Migrationen, Schema-DDL, explizite Grants und Katalog-Seed laufen im Init-Dienst `migrate`. |
+| `stadtconnect_app` | `CONNECT`, `USAGE` auf `public`, `SELECT` auf `places`, `INSERT` auf `users`. Auf `rate_limit_buckets` gelten `SELECT`, `INSERT`, `DELETE` und `UPDATE (used)`. |
+
+`PUBLIC` verliert die Standardrechte auf der Projektdatenbank einschließlich `TEMP` und auf `public`. Der App-User kann keine andere Projektrolle übernehmen, keine Tabellen anlegen oder ändern und die SQLx-Historie nicht lesen. Die App fügt Konten mit parametrisiertem INSERT ein. Der benannte Unique-Constraint liefert bei einer normalisierten Dublette SQLSTATE `23505`. Die Zuordnung zu 409 benötigt kein Leserecht auf `users`. Identische Erstbefüllung, Historienerhalt, Upgrade und Neuinstallation werden mit isoliertem PostgreSQL geprüft. [Ist-Architektur](../../current/README.md#initialisierung-und-laufzeit)
+
+### Rechteentwurf für die Folgepakete
 
 | Identität | Rechte im Entwurf |
 |---|---|

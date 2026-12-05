@@ -7,13 +7,19 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace.dependencies]
+argon2 = { version = "0.5.3", features = ["std", "zeroize"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+chrono-tz = "0.10"
+hmac = "0.12"
 prometheus = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["arbitrary_precision"] }
-sqlx = { version = "0.8.6", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "chrono", "json", "migrate", "macros"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }
+sha2 = "0.10"
+sqlx = { version = "0.8.6", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "chrono", "json", "uuid", "migrate", "macros"] }
 tokio = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json"] }
+url = "2"
+zeroize = { version = "1", features = ["alloc"] }
 uuid = { version = "1", features = ["v4"] }

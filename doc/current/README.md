@@ -1,6 +1,6 @@
 # Aktuelle Architektur von StadtConnect Mannheim
 
-Der beschriebene Stand umfasst die Foundation nach der Gesamtprüfung in Phase 0.7. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
+Der beschriebene Stand umfasst die Foundation und die Registrierung aus S1.2. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
 
 ## Ebene 1 – Systembausteine
 
@@ -9,12 +9,14 @@ flowchart LR
     Browser -->|statische Dateien| Frontend[Nginx / Frontend]
     Client[HTTP-Client] -->|REST unter /api/| Frontend
     Frontend -->|HTTP mit unverändertem /api/-Pfad| Backend[Rust-Backend]
-    Backend -->|SQLx| DB[(PostgreSQL)]
+    Backend -->|SQLx als App| DB[(PostgreSQL)]
+    Provision[Provisioning] -->|Rollen und Ownership| DB
+    Migration[Migration und Seed] -->|SQLx als Owner| DB
     Browser -. Kacheln im Normalbetrieb .-> Carto[CARTO]
     Browser -. manueller Demo-Abruf .-> Overpass[Overpass]
 ```
 
-Seit Phase 0.3 startet Docker Compose alle drei Systembausteine. Nginx stellt die REST API und den Browser-Prototyp unter derselben Origin bereit. Der Prototyp unter `StadtConnect/` nutzt seine lokalen Daten und Demo-Funktionen. CARTO verwendet bei Bedarf einen separat konfigurierten Browser-Schlüssel aus dem Laufzeit-Asset `/map-config.js`. Das Rust-Backend stellt den geprüften Ortskatalog für FR-14 und damit die Auswahlgrundlage für FR-07 im ersten geplanten Vertical Slice bereit. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
+Docker Compose startet Nginx, Rust-Backend und PostgreSQL. Die einmaligen Dienste `provision` und `migrate` bereiten die Datenbank vor. Nginx stellt die REST API und den Browser-Prototyp unter derselben Origin bereit. Der Prototyp unter `StadtConnect/` nutzt seine lokalen Daten und Demo-Funktionen. CARTO verwendet bei Bedarf einen separat konfigurierten Browser-Schlüssel aus dem Laufzeit-Asset `/map-config.js`. Das Rust-Backend stellt den Katalog für FR-14 und die Registrierungs-API für FR-18 im geschlossenen Betrieb bereit. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
 
 ## Ebene 2 – Frontend- und Backend-Bausteine
 
@@ -28,13 +30,15 @@ Seit Phase 0.3 startet Docker Compose alle drei Systembausteine. Nginx stellt di
 ```mermaid
 flowchart LR
     Server[server] --> HTTP[adapters::http]
-    Server --> Application[core::application / ListCatalogPlaces]
+    Server --> Application[core::application]
+    Server --> Crypto[adapters::crypto / Argon2id]
     Server --> Postgres[adapters::postgres]
-    HTTP --> In[core::ports / ListPlaces]
-    Postgres -->|implementiert| Out[core::ports / PlaceRepository]
+    HTTP --> In[core::ports / ListPlaces und RegisterAccount]
+    Postgres -->|implementiert| Out[core::ports / ausgehende Ports]
+    Crypto -->|implementiert| Out
     Application -. implementiert .-> In
     Application --> Out
-    In --> Domain[core::domain / Place und Katalogregel]
+    In --> Domain[core::domain / Orte und Konten]
     Out --> Domain
     Application --> Domain
     Postgres --> Domain
@@ -43,19 +47,21 @@ flowchart LR
 
 | Baustein | Verantwortung |
 |---|---|
-| `server` | Initialisiert das JSON-Logging, liest die Umgebung, verbindet sich mit PostgreSQL, initialisiert die Datenbank und verdrahtet Adapter und Anwendungsfall. |
+| `server` | Liest die Umgebung und verdrahtet Adapter und Anwendungsfälle. Das Binary hat getrennte Modi für HTTP-Betrieb, Provisioning und Migration. |
 | `adapters::http` | Setzt den REST-Vertrag mit Axum um, bildet Fachobjekte auf JSON-Antworten ab und übersetzt Fehler in HTTP-Statuscodes. Stellt Liveness, Readiness und Metriken bereit. Die Middleware vergibt Request-IDs und erfasst HTTP-Ereignisse. |
-| `core::ports` | Definiert den eingehenden Port `ListPlaces`, den ausgehenden Leseport `PlaceRepository` und die Fehlerarten des Lesezugriffs. |
-| `core::application` | Der Anwendungsfall `ListCatalogPlaces` liest den Katalog über den Repository-Port. |
-| `core::domain` | Modelliert Ortsidentität, Lage, Kategorien und Herkunft mit `Place` und `PlaceSource`. Quellenabhängige Geometrien und Detailfelder behalten ihre JSON-Struktur. Die Regel für die Erstbefüllung verlangt 25 reale Orte mit eindeutigen IDs. |
-| `adapters::postgres` | Verwaltet SQLx-Pool, Schema und Initialimport. Der Adapter prüft das JSON-Format, wendet die fachliche Katalogregel an und persistiert den validierten Bestand. Beim Lesen übersetzt er Datenbankzeilen in das Fachmodell. |
+| `core::ports` | Verträge für Katalog, Registrierung, Konto-Repository, Hashing, Ratenlimit und Uhr. |
+| `core::application` | `ListCatalogPlaces` liest den Katalog. `RegisterUniversityAccount` koordiniert Quoten, Fachregeln, Hashing und Kontoeinfügung. |
+| `core::domain` | Modelliert Ortsidentität, Lage, Kategorien und Herkunft mit `Place` und `PlaceSource`. Quellenabhängige Geometrien und Detailfelder behalten ihre JSON-Struktur. Die Regel für die Erstbefüllung verlangt 25 reale Orte mit eindeutigen IDs. Konten verwenden validierte Mailbox, Anzeigename, Geburtsdatum und Passwortlänge. |
+| `adapters::postgres` | SQLx-Pool, kontrollierte Initialisierung, Katalog-Leseadapter, Kontoeinfügung und persistente Quoten. |
+| `adapters::crypto` | Argon2id mit zufälligen Salts auf höchstens zwei gleichzeitigen Blocking-Jobs pro Instanz. |
 
-Crate-Abhängigkeiten führen von `server` zu `adapters` und `core` sowie von `adapters` zu `core`. Der Core verwendet Chrono und die JSON-Datenstrukturen von Serde JSON. Axum und SQLx liegen im Adapter-Crate. [arc42-Bausteinsicht](../target/05-building-block-view.md)
+Crate-Abhängigkeiten führen von `server` zu `adapters` und `core` sowie von `adapters` zu `core`. Der Core verwendet Chrono und Chrono-TZ für Europe/Berlin sowie Serde JSON für Ortsdaten. Axum und SQLx liegen im Adapter-Crate. [arc42-Bausteinsicht](../target/05-building-block-view.md)
 
 ## HTTP-Vertrag und Erreichbarkeit
 
 | Axum-Pfad | Methoden | Status laut Router und OpenAPI | Zugriff im lokalen Stack |
 |---|---|---|---|
+| `/api/auth/register` | POST | `201`, `400`, `403`, `409`, `413`, `415`, `429`, `500`, `503` | Über Nginx an Loopback, mit exakt konfigurierter Origin und Intent-Header. |
 | `/api/places` | GET, HEAD | `200`, `500`, `503` | Über Nginx und direkt im Backend-Netz. |
 | `/health` | GET, HEAD | `200` | Direkt im Backend-Netz. |
 | `/ready` | GET, HEAD | `200`, `503` | Direkt im Backend-Netz. |
@@ -65,10 +71,15 @@ Axum übernimmt `HEAD` aus den registrierten `GET`-Routen und entfernt den Antwo
 
 ## Initialisierung und Laufzeit
 
-1. Der Composition Root liest `DATABASE_URL`, `STADTCONNECT_HOST` und `STADTCONNECT_PORT`. SQLx baut einen Pool mit bis zu fünf Verbindungen und einer Wartezeit von bis zu drei Sekunden pro Verbindungsbezug auf.
-2. SQLx führt die eingebetteten, versionierten Migrationen aus `src/backend/adapters/migrations/` unter einer PostgreSQL-Advisory-Sperre aus. Die Datenbank protokolliert Version, Prüfsumme und Ergebnis in `_sqlx_migrations`. Der Initialimport liest die beim Build eingebetteten `items` aus `StadtConnect/data/catalog.json`. Er prüft Schemaversion, Anzahl, Eindeutigkeit der IDs und `real`. Ein parametriertes SQL-Statement fügt die 25 Datensätze atomar ein. Der Primärschlüssel und `ON CONFLICT (id) DO NOTHING` schützen auch bei überlappenden Starts. Bei einem erneuten Lauf bleiben vorhandene Datensätze erhalten und fehlende IDs werden ergänzt.
-3. Der HTTP-Listener startet nach erfolgreicher Initialisierung. Fehlt die Verbindungs-URL oder scheitert die Initialisierung, beendet sich das Backend mit einem Fehler. Compose startet es bei einem Prozessfehler erneut. Im laufenden Betrieb liefert `GET /api/places` den sortierten Datenbankbestand mit `200`, bei Verbindungsverlust oder Zeitüberschreitung `503` und bei anderen Lesefehlern `500`. `HEAD /api/places` liefert denselben Status ohne Antwortkörper.
-4. `GET /health` liefert `200` mit `{"status":"ok"}`, solange der HTTP-Listener antwortet. `GET /ready` führt `SELECT 1` über denselben Pool wie der Ortsendpunkt aus. Die Abfrage hat einschließlich Verbindungsbezug ein Zeitlimit von drei Sekunden. Sie liefert `200` mit `{"status":"ready"}` oder `503` mit `{"status":"not_ready"}`. `HEAD` liefert jeweils den Status ohne Antwortkörper.
+1. `provision` nutzt den Bootstrap-Datenbankbesitzer. In einer Transaktion werden Owner-, Migrations- und App-Rolle eingerichtet, öffentliche Schema- und Datenbankrechte entzogen und vorhandene Foundation-Objekte übertragen. Das Provisioning und der Migrationsdienst koordinieren sich über dieselbe datenbankweite Advisory-Sperre.
+2. `migrate` verbindet sich mit `stadtconnect_migrator` und setzt `SET ROLE stadtconnect_owner`. SQLx prüft Historie und Checksummen und führt neue Migrationen aus. Danach werden die expliziten Objekt-Grants und der Katalogimport gemeinsam committed. Der Seed nutzt die 25 realen Einträge aus `StadtConnect/data/catalog.json` und ergänzt fehlende IDs atomar. Vorhandene Ortswerte und die erste Historienzeile bleiben erhalten.
+3. Der Backend-Dienst verbindet sich als `stadtconnect_app` und öffnet den Listener, sobald der Readiness-Check erfolgreich ist. Der SQLx-Pool verwendet bis zu fünf Verbindungen, drei Sekunden Gesamtzeit für die Probe, zwei Sekunden Statement- und eine Sekunde Lock-Timeout. Readiness prüft Rechte, Rollenattribute, Konto-Constraint und die 25 Katalogzeilen. Liveness prüft den HTTP-Listener. Bei einem DB-Ausfall antworten `/ready`, der Ortskatalog und die Registrierung mit `503`.
+
+## Registrierung im geschlossenen Betrieb
+
+Axum prüft Origin, Intent und vorhandene Fetch Metadata. Eine gültige interne Proxy-Kennung erlaubt genau die von Nginx gesetzte Client-IP. Direkte Aufrufe verwenden die TCP-Gegenstelle. PostgreSQL reserviert globales und Clientbudget. Der HTTP-Adapter liest dann höchstens 8 KiB JSON. Der Core normalisiert die Mailbox, prüft die Adressquote, validiert die Felder und verwendet ein injiziertes UTC-Zeitsignal für das Berliner Kalenderdatum. Argon2id berechnet den PHC-Hash auf dem Blocking-Pool. Der PostgreSQL-Adapter schreibt anschließend die Kontozeile. Die Antwort entsteht nach dem erfolgreichen INSERT und enthält UUID, Anzeigename und Erstellungszeit.
+
+Die Registrierung setzt `Cache-Control: no-store` und antwortet bei fachlichen oder technischen Fehlern mit `application/problem+json`. Das Quotenfenster und der Unique-Constraint sind über Replikate hinweg wirksam. Die Quoten speichern HMAC-Digests und werden in begrenzten Batches bereinigt. SQLx protokolliert keine Statements. PostgreSQL verwendet knappe Fehlermeldungen mit deaktivierter Parameterprotokollierung. [Sicherheitskonzept und verbleibende Risiken](../target/s1/security.md)
 
 ## HTTP-Logging und Metriken
 
@@ -90,7 +101,7 @@ Messreihen entstehen bei der ersten Beobachtung. IDs und andere Werte aus Anfrag
 
 Nginx protokolliert Antworten der Klasse `5xx` unter `/api/` als JSON auf stdout. Die Ereignisse enthalten Zeitstempel, `event=proxy_failure`, Dienstname `backend`, finalen HTTP-Status, Upstream-Status sowie Anfrage-, Verbindungs-, Header- und Antwortlaufzeiten in Sekunden. Die Upstream-Felder enthalten bei Wiederholungen eine Liste. Eine fehlende Upstream-Headerzeit erscheint als `-`. Ein weitergereichtes Backend-`503` mit Headerzeit lässt sich so vom Proxy-`502`/`504` ohne Upstream-Header unterscheiden.
 
-Anfragepfad, Query, Client-IP, Host, Header, Nutzdaten und Upstream-Adresse bleiben außerhalb des Logformats. Nginx verwirft weiterhin die rohen requestbezogenen Fehlerlogs des virtuellen Servers. Globale Start- und Konfigurationsmeldungen bleiben sichtbar. Die Axum-Request-ID und Axum-Metriken erfassen nur Anfragen, die das Backend verarbeitet. Der isolierte Stack-Test `make compose-e2e-tests` prüft einen DB-Ausfall mit Wiederherstellung und einen gestoppten Backend-Dienst mit synthetischen Anfragewerten. [NGINX-Protokollformate und Filter](https://nginx.org/en/docs/http/ngx_http_log_module.html)
+Anfragepfad, Query, Client-IP, Host, Header, Nutzdaten und Upstream-Adresse bleiben außerhalb des Logformats. Nginx verwirft weiterhin die rohen requestbezogenen Fehlerlogs des virtuellen Servers. Globale Start- und Konfigurationsmeldungen bleiben sichtbar. Die Axum-Request-ID und Axum-Metriken erfassen nur Anfragen, die das Backend verarbeitet. Der isolierte Stack-Test `make compose-e2e-tests` prüft einen DB-Ausfall mit Wiederherstellung, einen gestoppten Backend-Dienst und die Registrierung über Nginx und zwei Backend-Prozesse. [NGINX-Protokollformate und Filter](https://nginx.org/en/docs/http/ngx_http_log_module.html)
 
 ## Datenbankschema
 
@@ -109,6 +120,8 @@ Anfragepfad, Query, Client-IP, Host, Header, Nutzdaten und Upstream-Adresse blei
 
 Der Import übernimmt die Ortsdaten feldgetreu. Fehlende optionale Felder bleiben ausgelassen. Leere Texte, Zusatzquellen und der Status unbekannter Öffnungszeiten bleiben erhalten. Grenzen, Kartenmetadaten und Bezugsangaben auf Katalogebene bleiben in der Katalogdatei.
 
+Die Migrationen `0002_create_users.sql` und `0003_create_rate_limit_buckets.sql` ergänzen `users` und `rate_limit_buckets`. `users` speichert UUID, Anzeigename, eindeutige normalisierte ASCII-Mailbox mit C-Kollation, Geburtsdatum, PHC-Hash und UTC-Erstellungszeitpunkt. Die Quotenzeilen haben einen zusammengesetzten Primärschlüssel aus Scope, 32-Byte-HMAC und Fensterbeginn sowie einen Index auf `expires_at`. [Rollen und tatsächlich gewährte Rechte](../target/s1/persistence.md#s12-umgesetzte-rechte)
+
 ## Lokale Verteilung
 
 ```mermaid
@@ -116,6 +129,8 @@ flowchart LR
     Host[Browser oder curl] -->|127.0.0.1:8000| F[frontend / Nginx :8080]
     F -->|proxy / HTTP :8080| B[backend / Axum :8080]
     B -->|data / TCP :5432| P[(postgres / PostgreSQL 17)]
+    Provision[provision] -->|Bootstrap| P
+    Migrate[migrate] -->|SET ROLE owner| P
     P --- V[(postgres-data)]
 ```
 
@@ -124,7 +139,9 @@ flowchart LR
 | Dienst | Docker-Healthcheck | Startbedingung |
 |---|---|---|
 | `postgres` | Authentifizierte TCP-Abfrage `SELECT 1` in der konfigurierten Datenbank | – |
-| `backend` | `GET /ready` im Container | PostgreSQL ist `healthy` |
+| `provision` | Prozess-Exitcode | PostgreSQL ist `healthy` |
+| `migrate` | Prozess-Exitcode | Provisioning erfolgreich abgeschlossen |
+| `backend` | `GET /ready` im Container | Migration erfolgreich abgeschlossen |
 | `frontend` | `GET /index.html` im Container | Backend ist `healthy` |
 
 Die Startbedingungen gelten beim Start durch Compose. Bei einem späteren Datenbankausfall bleibt Nginx verfügbar, und der Backend-Healthcheck schlägt bis zur Wiederherstellung fehl. Nginx und Axum laufen unprivilegiert mit schreibgeschütztem Root-Dateisystem. Nginx verwendet `/tmp` als flüchtigen Speicher. Docker leitet Stoppsignale über seinen Init-Prozess an Axum weiter. Der PostgreSQL-Entrypoint richtet bei Bedarf die Dateirechte ein und startet den Datenbankserver als Benutzer `postgres`. [Lokaler Betrieb](../../README.md#vollständigen-stack-lokal-starten) · [arc42-Verteilungssicht](../target/07-deployment-view.md)

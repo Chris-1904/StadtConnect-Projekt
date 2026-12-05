@@ -103,10 +103,16 @@ def check_logs(tracked, private, proxy_status):
             assert event["upstream_header_time_seconds"] == "-"
 
     fields = [event["fields"] for event in events]
-    assert any(event.get("inserted_places") == 25 for event in fields)
+    migrator = compose("logs", "--no-color", "--no-log-prefix", "migrate")
+    assert migrator.returncode == 0
+    assert any(json.loads(line)["fields"].get("inserted_places") == 25
+               for line in migrator.stdout.splitlines() if line.strip())
     assert any(event.get("message") == "StadtConnect-Server lauscht" for event in fields)
     for event in events:
-        assert event["timestamp"] and event["level"] == "INFO" and event["target"]
+        assert event["timestamp"] and event["target"]
+        if event["level"] != "INFO":
+            assert event["level"] == "ERROR"
+            assert event["fields"] == {"message": "Abgelaufene Registrierungsquoten konnten nicht bereinigt werden"}
 
     requests = {}
     for entry in fields:

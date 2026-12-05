@@ -1,10 +1,10 @@
 # 6. Laufzeitsicht
 
-Die fachlichen Sequenzen ab Abschnitt 6.1 beschreiben geplante Abläufe. Die S1-Operationen stehen im getrennten [Vertragsentwurf](s1/api.md).
+Die fachlichen Sequenzen ab Abschnitt 6.1 beschreiben die angestrebten Abläufe einschließlich der späteren UI-Anbindung. Die Registrierungs-API ist seit S1.2 verfügbar. Die S1-Operationen stehen im getrennten [Vertragsentwurf](s1/api.md).
 
 ## Backend-Start und Betriebsprüfungen
 
-Der Server liest die Umgebung, baut einen SQLx-Pool auf, wendet Migrationen mit SQLx-Sperre an und ergänzt fehlende Seed-Orte in einem atomaren Insert. Der HTTP-Listener startet nach erfolgreicher Initialisierung. Im Betrieb prüft `/health` allein den Listener. `/ready` fragt die Datenbank ab und meldet bei Fehler oder Zeitüberschreitung `503`. Axum korreliert Antworten und strukturierte Logs über serverseitig erzeugte Request-IDs. S1 sieht einen eigenen Migrationsdienst und eine eingeschränkte Betriebsrolle vor. [S1-Rollenentwurf](s1/persistence.md#rollen-und-startreihenfolge) · [Implementierte Laufzeit](../current/README.md#initialisierung-und-laufzeit)
+Compose startet nach dem DB-Healthcheck das Provisioning und den SQLx-Migrationsdienst. Das Backend prüft vor Öffnen des HTTP-Listeners mit der eingeschränkten App-Rolle das Schema, seine Rechte und den Katalog. Im Betrieb prüft `/health` den Listener. `/ready` meldet bei Fehler oder Zeitüberschreitung `503`. Axum korreliert Antworten und strukturierte Logs über serverseitig erzeugte Request-IDs. [Implementierte Laufzeit](../current/README.md#initialisierung-und-laufzeit)
 
 ## 6.1 Registrierung und Anmeldung (FR-18, FR-19; S1)
 
@@ -36,7 +36,7 @@ sequenceDiagram
     A-->>F: Neuer Bearer im JSON
 ```
 
-Passwörter werden mit Argon2id gehasht. Sitzungen sind auf 24 Stunden und fünf aktive Sitzungen je Benutzer begrenzt. Logout widerruft die aktuelle Sitzung. Der Anwendungsfall prüft auch nach Replikatwechsel denselben Sitzungszustand. Ungültige Zugangsdaten ergeben 401. Im S1-Entwurf ergibt eine doppelte E-Mail 409. Bis zur E-Mail-Bestätigung in S5 gilt geschlossener Test- und Entwicklungsbetrieb. [Sitzungsablauf und Sicherheitsgrenzen](s1/security.md#sitzung-bearer-und-reload)
+Passwörter werden mit Argon2id gehasht. Sitzungen sind auf 24 Stunden und fünf aktive Sitzungen je Benutzer begrenzt. Logout widerruft die aktuelle Sitzung. Der Anwendungsfall prüft auch nach Replikatwechsel denselben Sitzungszustand. Ungültige Zugangsdaten ergeben 401. Seit S1.2 liefert die Registrierungs-API bei einer normalisierten Dublette 409. Bis zur E-Mail-Bestätigung in S5 gilt geschlossener Test- und Entwicklungsbetrieb. [Sitzungsablauf und Sicherheitsgrenzen](s1/security.md#sitzung-bearer-und-reload)
 
 ## 6.2 Treffen finden und anlegen (FR-01–03, FR-07, FR-14; S1)
 

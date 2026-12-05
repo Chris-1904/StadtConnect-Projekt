@@ -16,6 +16,7 @@ paths:
   /api/auth/register:
     post:
       operationId: registerAccount
+      x-implementation-status: implemented
       summary: Konto registrieren
       tags:
         - Konten und Sitzungen

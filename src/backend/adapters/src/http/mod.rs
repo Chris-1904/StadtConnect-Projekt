@@ -1,6 +1,6 @@
 //! Eingehender HTTP-Adapter mit Axum.
 
-use std::{future::Future, io, sync::Arc};
+use std::{future::Future, io, net::SocketAddr, sync::Arc};
 
 use axum::{
     Json, Router,
@@ -14,15 +14,21 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use stadtconnect_core::{
     domain::Place,
-    ports::{ListPlaces, PlaceReadError},
+    ports::{ListPlaces, PlaceReadError, accounts::RegisterAccount},
 };
 use tokio::net::TcpListener;
 
 mod observability;
+mod registration;
 pub use observability::REQUEST_LOG_TARGET;
+pub use registration::RegistrationHttpConfig;
 
 pub async fn serve(listener: TcpListener, app: Router) -> io::Result<()> {
-    axum::serve(listener, app).await
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
 }
 
 pub fn router<L, P, F>(use_case: L, database_is_ready: P) -> Router
@@ -31,15 +37,40 @@ where
     P: Fn() -> F + Clone + Send + Sync + 'static,
     F: Future<Output = bool> + Send,
 {
-    let app = Router::new()
+    observability::instrument(routes(use_case, database_is_ready))
+}
+
+pub fn router_with_registration<L, P, F, R>(
+    places: L,
+    database_is_ready: P,
+    registration: R,
+    config: RegistrationHttpConfig,
+) -> Router
+where
+    L: ListPlaces + 'static,
+    P: Fn() -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = bool> + Send,
+    R: RegisterAccount + 'static,
+{
+    observability::instrument(
+        routes(places, database_is_ready).merge(registration::routes(registration, config)),
+    )
+}
+
+fn routes<L, P, F>(use_case: L, database_is_ready: P) -> Router
+where
+    L: ListPlaces + 'static,
+    P: Fn() -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = bool> + Send,
+{
+    Router::new()
         .route("/health", get(health))
         .route(
             "/ready",
             get(move || async move { readiness(database_is_ready().await) }),
         )
         .route("/api/places", get(places::<L>))
-        .with_state(Arc::new(use_case));
-    observability::instrument(app)
+        .with_state(Arc::new(use_case))
 }
 
 async fn health() -> Json<Value> {

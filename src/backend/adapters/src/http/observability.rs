@@ -15,7 +15,7 @@ use prometheus::{
 use uuid::Uuid;
 
 pub const REQUEST_LOG_TARGET: &str = module_path!();
-const REQUEST_ID_HEADER: &str = "x-request-id";
+pub(super) const REQUEST_ID_HEADER: &str = "x-request-id";
 
 pub(super) fn instrument(app: Router) -> Router {
     let metrics = Arc::new(HttpMetrics::new());
