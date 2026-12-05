@@ -66,21 +66,37 @@ Nutzeraktivitäten ohne gültigen Ort bleiben erhalten, werden aber nicht mehr a
 
 ## Tests und Wartung
 
-Aktueller Abschluss: **257 Prüfungen bestanden** (120 Kern-/Responsive-Browserprüfungen, 30 Geometrie-/Quellenprüfungen, 18 Browser-Migrations-/Geografiefälle, 60 Ortsdetail-Browserprüfungen, 23 Informationsprüfungen und 6 HTML-Extraktionstests). Alle 25 Ortsdetails und Breiten von 320 bis 1440 Pixeln geprüft; keine JavaScript-Laufzeitfehler. Die Funktionstests verwenden künstliche Kartenkacheln und teilweise klar getrennte Testorte. Im vorherigen geografischen Abschluss wurden zusätzlich Desktop und Mobil mit 25 echten Quellorten und **42 echten CARTO-Kacheln** erfolgreich geprüft; der aktuelle Ortsdetail-Umbau verändert den Kartenanbieter nicht.
+Die Tests benötigen Node.js ab Version 20 mit npm sowie Python 3. Für Python sind keine zusätzlichen Pakete erforderlich. Die Befehle beginnen im Repository-Stamm.
 
-Für Entwickler mit vorhandenem Node.js/Playwright:
-
-```text
-node --check app.js
-node tests/geography.cjs
-node tests/geography-browser.cjs
-node tests/smoke.cjs
-node tests/place-info.cjs
-python -B tests/place-info-extraction.py
-node tests/place-details.cjs
-node tests/real-browser.cjs
+```sh
+cd StadtConnect
+npm ci
+npm test
 ```
 
-Bei Bedarf `STADTCONNECT_PLAYWRIGHT` auf ein vorhandenes Playwright-Modul und `STADTCONNECT_CHROME` auf ein vorhandenes Chromium setzen. Normale Nutzung erfordert diese Werkzeuge nicht. `scripts/update-geodata.mjs` und die Quellenhinweise dokumentieren den optionalen Datenimport. Proj4js dient nur dem Wartungsimport, wird nicht im Browser geladen und liegt mit Lizenz unter `scripts/vendor/`.
+Playwright wird über `npm ci` lokal in der Version aus `package-lock.json` installiert. Unter Linux suchen die Browser-Tests nach `chromium` oder `chromium-browser` im `PATH`. Unter Kali Linux wurde dafür `/usr/bin/chromium` verwendet. Ohne gefundenes System-Chromium verwenden die Tests das von Playwright verwaltete Chromium. Der folgende Befehl installiert dieses Chromium lokal.
+
+```sh
+npm run browser:install
+```
+
+Mit `STADTCONNECT_CHROME` kann ein anderer Browser ausdrücklich gewählt werden. Dazu die Variable auf den vollständigen Pfad einer Chrome- oder Chromium-Programmdatei setzen. `STADTCONNECT_PYTHON` wählt bei Bedarf den Python-Interpreter. Ohne Vorgabe verwendet der Testlauf `python3` unter Linux/macOS sowie `py -3` oder `python` unter Windows.
+
+| Befehl | Umfang |
+| --- | --- |
+| `npm test` | Node-, Python- und Browser-Prüfungen mit lokalen Daten und simulierten Diensten |
+| `npm run test:node` | Syntax von `app.js`, Geometrie, Quellen und Ortsinformationen |
+| `npm run test:python` | HTML-Extraktion der Bibliotheksinformationen |
+| `npm run test:browser` | Geografie und Migration, Smoke/Responsive, Ortsdetails und Komfortfunktionen |
+| `npm run test:live` | Browser mit echten CARTO-Kacheln und Diagnose der öffentlichen Overpass- und CARTO-Dienste |
+| `npm run test:all` | Alle lokalen Prüfungen und Live-Skripte |
+
+Die Browser-Skripte laden die Projektdateien über Playwright. Ein separat gestarteter Webserver ist dafür nicht nötig. Der npm-Testlauf führt nach einem fehlgeschlagenen Testprogramm die übrigen Programme aus und meldet anschließend einen Fehlerstatus. Neue Protokolle, JSON-Berichte und Screenshots liegen in separaten, von Git ignorierten Laufverzeichnissen unter `tests/artifacts/`. Die Testskripte erzeugen auch bei Einzelaufrufen eigene Ausgabeverzeichnisse für ihre Dateien. Die eingecheckten Berichte unter `tests/` und Bilder unter `tests/screenshots/` dokumentieren frühere Läufe.
+
+### Verifizierter Lauf unter Kali Linux am 5. Dezember 2026
+
+Alle 327 lokalen Prüfungen und 10 Browser-Prüfungen mit echten CARTO-Kacheln bestanden. Der Browser lud 42 echte Kartenkacheln. Bei den zwei externen Dienstprüfungen bestand CARTO. `overpass.private.coffee` antwortete mit HTTP 200 und dem Inhaltstyp `text/html`. Die Antwort enthielt kein auswertbares JSON mit OSM-Elementen. Deshalb meldete `npm run test:all` insgesamt 338 bestandene und eine fehlgeschlagene Prüfung und endete mit Status 1. Der gleiche Overpass-Fehler trat in beiden vollständigen Läufen auf.
+
+`scripts/update-geodata.mjs` und die Quellenhinweise dokumentieren den optionalen Datenimport. Proj4js dient nur dem Wartungsimport, wird nicht im Browser geladen und liegt mit Lizenz unter `scripts/vendor/`.
 
 Relative Assets, Touchbedienung, dynamische Kartengröße und Safe-Area-Abstände bleiben für eine spätere Capacitor-Integration vorbereitet. In ein späteres Webverzeichnis gehören `index.html`, `styles.css`, `app.js`, `geo.js`, `place-info.js`, `place-data.js`, `data/catalog.js`, `data/QUELLEN.md` und `assets/`; keine Recherchedaten oder Test-/Wartungsskripte. Native Projekte wurden nicht angelegt oder auf Android/iOS getestet.

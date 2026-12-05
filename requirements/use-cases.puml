@@ -1,0 +1,37 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+actor "Gast" as G
+actor "Studierende:r" as S
+actor "Host" as H
+actor "OSM / Overpass" as O <<System>>
+S -|> G
+H -|> S
+rectangle "StadtConnect Mannheim" {
+  usecase "Treffen finden\n(FR-01..03)" as U1
+  usecase "Orte entdecken\n(FR-14..16)" as U2
+  usecase "Registrieren / Anmelden\n(FR-18, 19, 21)" as U3
+  usecase "Treffen beitreten /\nzurückziehen (FR-04, 05)" as U4
+  usecase "Auf Warteliste\n(FR-06)" as U5
+  usecase "Treffen anlegen\n(FR-07, 08)" as U6
+  usecase "Treffen bearbeiten /\nabsagen (FR-09, 10)" as U7
+  usecase "Treffen teilen /\nin Kalender (FR-11, 12)" as U8
+  usecase "Profil pflegen\n(FR-20)" as U9
+  usecase "Gruppe nutzen\n(FR-22)" as U10
+  usecase "Treffen melden\n(FR-23)" as U11
+  usecase "Ortskatalog\naktualisieren (FR-17)" as U12
+}
+G --> U1
+G --> U2
+G --> U3
+S --> U4
+S --> U6
+S --> U8
+S --> U9
+S --> U10
+S --> U11
+H --> U7
+U12 --> O
+U5 ..> U4 : <<extend>>
+U6 ..> U2 : <<include>>
+@enduml

@@ -1,4 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const { createRunDirectory } = require('./test-output.cjs');
+const output = createRunDirectory('geography');
 const geo=require('../geo.js'),places=require('../place-data.js'),proj4=require('../scripts/vendor/proj4.cjs');
 const root=path.resolve(__dirname,'..'),data=JSON.parse(fs.readFileSync(path.join(root,'data/catalog.json'))),checks=[];
 function check(name,value){assert.ok(value,name);checks.push(name);console.log('OK',name)}
@@ -28,5 +30,5 @@ const assembled=geo.osmGeometry(relation);check('OSM-Relation: umgekehrte Teilwe
 check('Ungültige Ringsegmente werden abgelehnt',geo.osmGeometry({...relation,members:relation.members.slice(0,1)})===null);
 const foreign={type:'node',id:1,version:1,timestamp:'2026-10-28T10:00:00Z',lat:49.478,lon:8.442,tags:{leisure:'pitch',sport:'basketball','addr:suburb':'Neckarau'}};check('Irreführendes OSM-Bezirkslabel überstimmt die Geometrie nicht',places.fromOSM(foreign,data.boundaries,data.subdistricts)===null);
 const report={date:new Date().toISOString(),passed:checks.length,checks,sourceVertices:vertices,maxProjectionRoundtripErrorMetres:maxError,realLocalPlaces:data.items.length};
-fs.writeFileSync(path.join(root,'tests/geography-result.json'),JSON.stringify(report,null,2));
+fs.writeFileSync(path.join(output,'geography-result.json'),JSON.stringify(report,null,2));
 console.log('Bestanden:',checks.length);

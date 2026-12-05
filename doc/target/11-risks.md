@@ -1,0 +1,24 @@
+# 11. Risiken und technische Schulden
+
+## 11.1 Risiken
+
+| ID | Risiko | Wahrscheinlichkeit / Auswirkung | Maßnahme |
+|---|---|---|---|
+| R-01 | Lernkurve Rust (async, Traits, sqlx) verzögert S1 | hoch / hoch | Backend-Skelett zuerst (Issue #26), kleine Issues, Muster für einen Endpunkt vorgeben und dann kopieren |
+| R-02 | Umbau von `app.js` von synchronem `localStorage` auf asynchrone API-Aufrufe bricht Ansichten | mittel / mittel | Pro Slice umstellen (Issues #33–#35), vorhandene Playwright-Tests gegen `docker compose` weiterverwenden |
+| R-03 | Öffentliche Overpass-Instanzen bleiben unzuverlässig (Prototyp: HTTP 406/429/502) | hoch / niedrig | Seed aus `catalog.json` bleibt der Grundbestand, Import ist optional und fehlertolerant (ADR-008) |
+| R-04 | Bearer-Token im Browser ist bei XSS gefährdet | niedrig / hoch | Escaping aller Ausgaben, Content-Security-Policy am Frontend-Proxy, Token nur im Speicher, kurze Gültigkeit (ADR-006) |
+| R-05 | `openapi.yaml` und Implementierung laufen auseinander | mittel / mittel | Vertragstests, Review-Checkliste im `gitty-task`-Skill (ADR-005) |
+| R-06 | Gemeldete Inhalte werden nicht bearbeitet, weil keine Moderation festgelegt ist | mittel / mittel | Offener Punkt in den Anforderungen. Meldungen werden gespeichert , Prozess vor öffentlichem Einsatz klären |
+| R-07 | Missbrauch durch Selbstauskunft „Studierende:r“ bis zur E-Mail-Bestätigung (S5) | mittel / mittel | Bis S5 nur lokale Nutzung, S5 vor öffentlichem Einsatz (`plan/slices.md`) |
+
+## 11.2 Technische Schulden und Inkonsistenzen (Ist)
+
+| ID | Befund | Vorschlag |
+|---|---|---|
+| TD-01 | `Makefile`: `.PHONY` nennt `unit-test` und `e2e-test`, die Ziele heißen `unit-tests` und `e2e-tests`. Alle Ziele geben nur Text aus. | Beim Backend-Skelett (Issue #26/#36) angleichen und mit echten Befehlen füllen (Abschnitt 7) |
+| TD-02 | `docker-compose.yaml` enthält keinen Service. `version: '3.8'` ist im aktuellen Compose veraltet. | Durch die Ziel-Konfiguration aus Abschnitt 7 ersetzen |
+| TD-03 | Prototyp liegt unter `StadtConnect-Projekt/StadtConnect/`, die vorgesehenen Ordner `src/frontend/` und `src/backend/` sind leer | Prototyp nach `src/frontend/` verschieben bei schrittweiser Migration |
+| TD-04 | Prototyp-Funktionen ohne FR: „Treffen erneut planen“ (Issue #10), Filter „Diese Woche“ (Issue #6), Chats für Gruppen, Demo-Sicherung und Profilwechsel | Erneut planen und „Diese Woche“ bleiben Frontend-Komfort. Demo-Sicherung und Profilwechsel entfallen mit FR-19. Gruppenchats nur, falls FR-24 erweitert wird |
+| TD-05 | `app.js` vereint Ansicht, Router und Datenhaltung in 717 Zeilen | Datenzugriff in `api.js` auslagern (Abschnitt 5), weitere Aufteilung nur bei Bedarf |
+| TD-06 | Klassifikations- und Bezirkslogik existiert ab S6 in JS (Frontend) und Rust (Import) | Frontend nutzt den vom Backend gelieferten Bezirk und verzichtet auf eigene Zuordnung, sobald alle Orte aus der API kommen |

@@ -1,9 +1,11 @@
-const {chromium}=require(process.env.STADTCONNECT_PLAYWRIGHT||'playwright');
+const { launchBrowser } = require('./browser.cjs');
+const { createRunDirectory } = require('./test-output.cjs');
+const output = createRunDirectory('geography-browser');
 const fs=require('node:fs/promises'),path=require('node:path'),assert=require('node:assert/strict'),data=require('../data/catalog.json');
 const root=path.resolve(__dirname,'..'),origin='http://stadtconnect.test',checks=[],errors=[];
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
 function check(name,value){assert.ok(value,name);checks.push(name);console.log('OK',name)}
-(async()=>{const b=await chromium.launch({executablePath:process.env.STADTCONNECT_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});let calls=0;
+(async()=>{const b=await launchBrowser();let calls=0;
  async function context(missing=false){const c=await b.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce'});await c.route('**/*',async route=>{const u=new URL(route.request().url());if(u.hostname==='stadtconnect.test'){if(missing&&u.pathname==='/data/catalog.js')return route.fulfill({contentType:'text/javascript',body:'globalThis.STADT_DATA={boundaries:{features:[]},subdistricts:{features:[]},items:[],boundaryVersion:"missing"};'});const p=path.resolve(root,u.pathname==='/'?'index.html':decodeURIComponent(u.pathname.slice(1)));if(!p.startsWith(root+path.sep))return route.fulfill({status:403});try{return route.fulfill({body:await fs.readFile(p),contentType:({'.js':'text/javascript','.css':'text/css','.html':'text/html'})[path.extname(p)]||'text/plain'})}catch{return route.fulfill({status:404})}}if(u.hostname==='basemaps.cartocdn.com')return route.fulfill({contentType:'image/png',body:png});calls++;return route.fulfill({status:429,headers:{'Retry-After':'120','Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Retry-After'},body:'Test: rate limit'})});return c}
  try{
   const c=await context(),p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(origin);await p.locator('.place-row').first().waitFor();
@@ -27,6 +29,6 @@ function check(name,value){assert.ok(value,name);checks.push(name);console.log('
   check('Aktivitätsauswahl enthält ausschließlich gültige reale Orte',await m.locator('#activityPlaceSelect').evaluate(el=>[...el.options].filter(o=>o.value).every(o=>!!placeById(o.value)&&!!districtOf(placeById(o.value).lat,placeById(o.value).lon))));
   const valid=data.items.find(x=>x.district==='Neckarau'&&x.categories.includes('Basketballplätze'));await m.locator('[name=placeId]').selectOption(valid.id);await m.locator('#activityForm button[type=submit]').click();check('Erhaltenes Treffen lässt sich einem gültigen Ort neu zuordnen',await m.evaluate(id=>activityById('repair').placeId===id&&validActivityPlace(activityById('repair')),valid.id));
   const missing=await context(true),n=await missing.newPage();n.on('pageerror',e=>errors.push(e.message));await n.goto(origin);check('Fehlende amtliche Grenzen sperren Ergebnisse und Marker',await n.locator('.place-row').count()===0&&await n.locator('#mapFailure').innerText().then(t=>t.includes('Amtliche Bezirksgrenzen fehlen')));
-  check('Keine JavaScript-Laufzeitfehler',errors.length===0);await fs.writeFile(path.join(root,'tests/geography-browser-result.json'),JSON.stringify({date:new Date().toISOString(),passed:checks.length,checks,errors},null,2));console.log('Bestanden:',checks.length);
+  check('Keine JavaScript-Laufzeitfehler',errors.length===0);await fs.writeFile(path.join(output,'geography-browser-result.json'),JSON.stringify({date:new Date().toISOString(),passed:checks.length,checks,errors},null,2));console.log('Bestanden:',checks.length);
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

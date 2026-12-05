@@ -54,6 +54,18 @@ python3 -m http.server 8000
 
 Falls Port 8000 bereits belegt ist, kann im Terminal beispielsweise `8001` statt `8000` verwendet werden. In diesem Fall die Adresse **http://localhost:8001** öffnen.
 
+## Automatisierte Tests
+
+Mit Node.js ab Version 20, npm und Python 3 lassen sich die lokalen Prüfungen aus dem Repository-Stamm starten.
+
+```sh
+cd StadtConnect
+npm ci
+npm test
+```
+
+Die Projekt-README beschreibt das Setup für Chromium, die einzelnen Testgruppen und die Testausgaben. [Tests und Wartung](StadtConnect/README.md#tests-und-wartung)
+
 ## Bedienung
 
 1. Unter **Entdecken** einen Stadtbezirk oder eine Ortskategorie auswählen.

@@ -1,6 +1,8 @@
 /* Browser-Regression: echte Leaflet-/Cluster-Bibliotheken, isolierter Browser,
    ausschließlich künstliche Ortsdaten und Kartenbilder. Kein Nutzerprofil wird verändert. */
-const {chromium}=require(process.env.STADTCONNECT_PLAYWRIGHT||'playwright');
+const { launchBrowser } = require('./browser.cjs');
+const { createRunDirectory } = require('./test-output.cjs');
+const output = createRunDirectory('smoke');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -51,13 +53,13 @@ async function createActivity(page,title,type='Sporttreffen'){
   return page.evaluate(()=>ui.detail);
 }
 (async()=>{
- const browser=await chromium.launch({executablePath:process.env.STADTCONNECT_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+ const browser=await launchBrowser();
  try{
   const context=await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Europe/Berlin',reducedMotion:'reduce'});await setup(context);
   const page=await context.newPage();page.setDefaultTimeout(8000);page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')consoleErrors.push(m.text())});
   await page.goto(origin);await page.locator('.place-row').first().waitFor();
   check('Lokaler realer Quellenbestand startet ohne Live-Abfrage',await page.locator('.place-row').count()===baseline.items.length&&overpassCalls===0);
-  await page.screenshot({path:path.join(root,'tests/screenshots/entdecken-desktop.png'),fullPage:true});
+  await page.screenshot({path:path.join(output,'screenshots/entdecken-desktop.png'),fullPage:true});
   await click(page,'reload-osm');await page.waitForFunction(()=>!osmLoading);
   check('Lokale Orte plus 181 Testorte; private/kostenpflichtige/fremde Orte ausgeschlossen',await page.locator('.place-row').count()===expectedTotal);
   check('Mehrfachkategorie erzeugt keinen doppelten Ort',await page.evaluate(()=>markerIndex.size===LOCAL_DATA.items.length+181&&filteredPlaces().find(p=>p.id==='osm_node_900000').categories.length===2));
@@ -68,7 +70,7 @@ async function createActivity(page,title,type='Sporttreffen'){
   check('Filter lösen keine Datenabfrage aus und erhalten die Karte',overpassCalls===calls&&await page.evaluate(()=>window.originalMap===leafletMap));
   await page.locator('.place-row').last().locator('[data-action=focus-place]').click();
   await page.waitForTimeout(800);
-  if(!await page.locator('.leaflet-popup').count()){console.log('Markerdiagnose',await page.evaluate(()=>({selected:ui.selectedPlace,zoom:leafletMap.getZoom(),center:leafletMap.getCenter(),layers:markerLayer.getLayers().length,errors:document.querySelector('.toast')?.textContent})));await page.screenshot({path:path.join(root,'tests/screenshots/marker-diagnose.png'),fullPage:true})}
+  if(!await page.locator('.leaflet-popup').count()){console.log('Markerdiagnose',await page.evaluate(()=>({selected:ui.selectedPlace,zoom:leafletMap.getZoom(),center:leafletMap.getCenter(),layers:markerLayer.getLayers().length,errors:document.querySelector('.toast')?.textContent})));await page.screenshot({path:path.join(output,'screenshots/marker-diagnose.png'),fullPage:true})}
   await page.locator('.leaflet-popup').waitFor();
   check('Listenwahl öffnet Marker und markiert Ortskarte',await page.locator('.place-row.selected').count()===1&&await page.locator('.osm-pin.selected').count()===1);
   await page.locator('.osm-pin.selected').click();check('Markerwahl bleibt mit der Liste synchron',await page.locator('.place-row.selected').count()===1);
@@ -116,10 +118,10 @@ async function createActivity(page,title,type='Sporttreffen'){
   await page.setViewportSize({width:375,height:850});await nav(page,'Entdecken');await click(page,'mobile-mode','[data-mode=list]');
   check('Mobil: Liste scrollbar, Karte ausgeblendet',await page.locator('.place-list').evaluate(el=>el.scrollHeight>el.clientHeight)&&!await page.locator('.maparea').isVisible());
   await page.locator('.place-row').first().locator('[data-action=focus-place]').click();check('Mobil: Auf Karte zeigen wechselt in Kartenansicht',await page.locator('.maparea').isVisible()&&!await page.locator('.listarea').isVisible());
-  await click(page,'mobile-mode','[data-mode=list]');await page.evaluate(()=>{document.querySelector('.toast')?.remove();window.scrollTo(0,0)});await page.screenshot({path:path.join(root,'tests/screenshots/entdecken-mobil.png'),fullPage:true});
-  await nav(page,'Aktivitäten');await page.screenshot({path:path.join(root,'tests/screenshots/aktivitaeten-mobil.png'),fullPage:true});
+  await click(page,'mobile-mode','[data-mode=list]');await page.evaluate(()=>{document.querySelector('.toast')?.remove();window.scrollTo(0,0)});await page.screenshot({path:path.join(output,'screenshots/entdecken-mobil.png'),fullPage:true});
+  await nav(page,'Aktivitäten');await page.screenshot({path:path.join(output,'screenshots/aktivitaeten-mobil.png'),fullPage:true});
   await click(page,'new-activity');await page.locator('.modal-dialog button').last().focus();await page.keyboard.press('Tab');check('Dialog hält Tastaturfokus innerhalb',await page.locator('.modal-dialog button').first().evaluate(el=>el===document.activeElement));await page.keyboard.press('Escape');
-  await page.setViewportSize({width:1440,height:1000});for(const name of ['Aktivitäten','Gruppen','Chats','Mein Profil']){await nav(page,name);await page.screenshot({path:path.join(root,`tests/screenshots/${name==='Aktivitäten'?'aktivitaeten':name==='Mein Profil'?'profil':name.toLowerCase()}-desktop.png`),fullPage:true})}
+  await page.setViewportSize({width:1440,height:1000});for(const name of ['Aktivitäten','Gruppen','Chats','Mein Profil']){await nav(page,name);await page.screenshot({path:path.join(output,`screenshots/${name==='Aktivitäten'?'aktivitaeten':name==='Mein Profil'?'profil':name.toLowerCase()}-desktop.png`),fullPage:true})}
   await switchUser(page,'max');await nav(page,'Aktivitäten');await click(page,'details-activity',`[data-id="${activityId}"]`);page.once('dialog',d=>d.accept());await click(page,'cancel-activity');check('Absage setzt Status und sperrt Chat',await page.evaluate(id=>activityById(id).status==='cancelled'&&!canChat('a',id),activityId));
   check('Keine Konsolenfehler in den regulären Abläufen',consoleErrors.length===0);
   failOverpass=true;await nav(page,'Entdecken');await page.evaluate(()=>osmRetryAt=0);await click(page,'reload-osm');await page.waitForFunction(()=>!osmLoading);
@@ -131,7 +133,7 @@ async function createActivity(page,title,type='Sporttreffen'){
   failOverpass=false;
   const mobile=await browser.newContext({viewport:{width:375,height:850},reducedMotion:'reduce'});await setup(mobile);const mobilePage=await mobile.newPage();mobilePage.on('pageerror',e=>errors.push(e.message));await mobilePage.goto(origin);await mobilePage.locator('.place-row').first().waitFor({state:'attached'});
   check('Mobil: Filter sind beim ersten Start kompakt zugeklappt',!await mobilePage.locator('#discoverFilters').evaluate(el=>el.open));
-  await click(mobilePage,'mobile-mode','[data-mode=list]');await mobilePage.evaluate(()=>window.scrollTo(0,0));await mobilePage.screenshot({path:path.join(root,'tests/screenshots/entdecken-mobil.png'),fullPage:true});
+  await click(mobilePage,'mobile-mode','[data-mode=list]');await mobilePage.evaluate(()=>window.scrollTo(0,0));await mobilePage.screenshot({path:path.join(output,'screenshots/entdecken-mobil-touch.png'),fullPage:true});
   for(const width of [320,768,1440]){await mobilePage.setViewportSize({width,height:900});for(const action of ['new-activity','new-group','edit-profile']){
     if(action==='new-group')await nav(mobilePage,'Gruppen');if(action==='edit-profile')await nav(mobilePage,'Mein Profil');await click(mobilePage,action);
     check(`${action}: Formular ohne Überlauf bei ${width}px`,await mobilePage.locator('.modal-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));await mobilePage.keyboard.press('Escape');
@@ -146,7 +148,7 @@ async function createActivity(page,title,type='Sporttreffen'){
   const archive=await browser.newContext();await setup(archive);const data=await page.evaluate(()=>{const copy=JSON.parse(JSON.stringify(db));copy.activities.push({id:'unsupported',title:'Altes fremdes Angebot',category:'Ausgeschlossene Kategorie'});return copy});await archive.addInitScript(value=>localStorage.setItem('stadtconnect_students_v3',JSON.stringify(value)),data);const archivePage=await archive.newPage();archivePage.on('pageerror',e=>errors.push(e.message));await archivePage.goto(origin);check('Unzulässige alte Kategorie wird erhalten und aus aktiven Ansichten entfernt',await archivePage.evaluate(()=>!activityById('unsupported')&&db.archivedActivities.some(a=>a.id==='unsupported')&&!!localStorage.getItem('stadtconnect_recovery_v3')));await archive.close();
   if(errors.length)console.error('Laufzeitdiagnose:',JSON.stringify(errors));
   check('Keine JavaScript-Laufzeitfehler in allen Browserfällen',errors.length===0);
-  await fs.writeFile(path.join(root,'tests/result.json'),JSON.stringify({date:new Date().toISOString(),passed:results.length,checks:results,errors,expectedResourceErrorsDuringFailureSimulation:consoleErrors,mode:'Echter amtlicher lokaler Quellenbestand; zusätzliche künstliche OSM-Orte nur für Last-/Live-Tests; künstliche Kacheln'},null,2));
+  await fs.writeFile(path.join(output,'result.json'),JSON.stringify({date:new Date().toISOString(),passed:results.length,checks:results,errors,expectedResourceErrorsDuringFailureSimulation:consoleErrors,mode:'Echter amtlicher lokaler Quellenbestand; zusätzliche künstliche OSM-Orte nur für Last-/Live-Tests; künstliche Kacheln'},null,2));
   console.log(`Bestanden: ${results.length} Prüfungen`);
  }finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

@@ -86,7 +86,7 @@ function normalizeDB(raw){
   const members=list=>[...new Set((Array.isArray(list)?list:[]).filter(id=>ids.has(id)))];
   const validActivities=raw.activities.filter(a=>a&&typeof a.id==='string'&&typeof a.title==='string'&&CATEGORIES.includes(a.category));
   return {...raw,geoVersion:LOCAL_DATA.boundaryVersion,quarantinedPlaces:[...(Array.isArray(raw.quarantinedPlaces)?raw.quarantinedPlaces:[]),...(Array.isArray(raw.places)?raw.places:[]).filter(p=>!cleanOSM(p))],users,activeUserId:ids.has(raw.activeUserId)?raw.activeUserId:null,
-    activities:validActivities.map(a=>({...a,attendees:members([...(Array.isArray(a.attendees)?a.attendees:[]),a.hostId]),max:Math.max(1,Number(a.max)||1,(Array.isArray(a.attendees)?a.attendees:[]).length),status:a.status==='cancelled'?'cancelled':'active'})),
+    activities:validActivities.map(a=>({...a,attendees:members([...(Array.isArray(a.attendees)?a.attendees:[]),a.hostId]),max:Math.max(1,Number(a.max)||1,(Array.isArray(a.attendees)?a.attendees:[]).length),status:a.status==='cancelled'?'cancelled':'active',...(a.minParticipants!=null?{minParticipants:Number.isInteger(a.minParticipants)&&a.minParticipants>=1?a.minParticipants:null}:{})})),
     archivedActivities:[...(Array.isArray(raw.archivedActivities)?raw.archivedActivities:[]),...raw.activities.filter(a=>!validActivities.includes(a))],
     groups:raw.groups.filter(g=>g&&typeof g.id==='string'&&typeof g.name==='string').map(g=>({...g,district:districtAlias(g.district),members:members(g.members)})),
     messages:Object.fromEntries(Object.entries(raw.messages&&typeof raw.messages==='object'?raw.messages:{}).filter(([,v])=>Array.isArray(v)).map(([k,v])=>[k,v.filter(m=>m&&typeof m.text==='string')])),
@@ -117,7 +117,25 @@ function loadDB(){const saved=storageGet(STORAGE_KEY);if(saved){try{
   if(storageWritable&&!storageSet(STORAGE_KEY,JSON.stringify(fresh)))storageIssue='Lokales Speichern ist nicht verfügbar. Änderungen bleiben nur in dieser Sitzung.';return {...fresh,places:[]};
 }
 let db=loadDB();
-let ui={page:'Entdecken',detail:null,modal:null,modalData:null,selectedPlace:null,chat:null,placeQuery:'',district:ALL_DISTRICTS,selectedCats:new Set(),activityQuery:'',actDistrict:ALL_DISTRICTS,actCategory:'Alle',actDate:'',actSpots:false,actMine:false,groupQuery:'',mobileMode:'map',sortGroups:'all'};
+let ui={page:'Entdecken',detail:null,modal:null,modalData:null,selectedPlace:null,chat:null,placeQuery:'',district:ALL_DISTRICTS,selectedCats:new Set(),activityQuery:'',actDistrict:ALL_DISTRICTS,actCategory:'Alle',actDate:'',actSpots:false,actMine:false,actQuick:'',groupQuery:'',mobileMode:'map',sortGroups:'all'};
+const FILTER_KEY='stadtconnect_activity_filters_v1';
+function saveActivityFilters(){storageSet(FILTER_KEY,JSON.stringify({query:ui.activityQuery,district:ui.actDistrict,category:ui.actCategory,date:ui.actDate,spots:ui.actSpots,mine:ui.actMine,quick:ui.actQuick}))}
+function clearActivityFilters(){try{localStorage.removeItem(FILTER_KEY)}catch{}}
+function restoreActivityFilters(){let saved;try{saved=JSON.parse(storageGet(FILTER_KEY)||'null')}catch{saved=null}if(!saved||typeof saved!=='object')return;
+  if(typeof saved.query==='string')ui.activityQuery=saved.query.slice(0,100);
+  if(DISTRICTS.includes(saved.district))ui.actDistrict=saved.district;
+  if(saved.category==='Alle'||CATEGORIES.includes(saved.category))ui.actCategory=saved.category;
+  if(typeof saved.date==='string'&&/^\d{4}-\d\d-\d\d$/.test(saved.date)&&saved.date>=dateYMD(new Date()))ui.actDate=saved.date;
+  ui.actSpots=saved.spots===true;ui.actMine=saved.mine===true;
+  if(['today','week'].includes(saved.quick)&&!ui.actDate)ui.actQuick=saved.quick}
+const MAP_FILTER_KEY='stadtconnect_map_filters_v1';
+function saveMapFilters(){storageSet(MAP_FILTER_KEY,JSON.stringify({query:ui.placeQuery,district:ui.district,categories:[...ui.selectedCats],boundaries:ui.showBoundaries!==false}))}
+function restoreMapFilters(){let saved;try{saved=JSON.parse(storageGet(MAP_FILTER_KEY)||'null')}catch{saved=null}if(!saved||typeof saved!=='object')return;
+  if(typeof saved.query==='string')ui.placeQuery=saved.query.slice(0,100);
+  if(DISTRICTS.includes(saved.district))ui.district=saved.district;
+  if(Array.isArray(saved.categories))ui.selectedCats=new Set(saved.categories.filter(c=>CATEGORIES.includes(c)));
+  if(saved.boundaries===false)ui.showBoundaries=false}
+restoreActivityFilters();restoreMapFilters();
 let realPlaces=LOCAL_DATA.items.map(cleanOSM).filter(Boolean);let osmLoading=false;let osmError='';let osmFetchedAt=0;let osmRetryAt=0,osmAttempted=false;
 let leafletMap=null,markerLayer=null,boundaryLayer=null,tileErrorCount=0,markerIndex=new Map(),mapResizeObserver=null;
 const user=()=>db.users.find(x=>x.id===db.activeUserId)||null;
@@ -130,6 +148,9 @@ const placeById=id=>realPlaces.find(x=>x.id===id||x.alternateIds?.includes(id))|
 const placesAll=()=>realPlaces.filter(p=>!!districtOf(p.lat,p.lon));
 const validActivityPlace=a=>!!placeById(a.placeId);
 const spaces=o=>Math.max(0,o.max-o.attendees.length);
+const missingForQuorum=o=>o.minParticipants>1?Math.max(0,o.minParticipants-o.attendees.length):0;
+const quorumLabel=o=>!(o.minParticipants>1)?'':missingForQuorum(o)?`Noch ${missingForQuorum(o)} ${missingForQuorum(o)===1?'Person fehlt':'Personen fehlen'}`:'Findet statt';
+const quorumPill=o=>o.status==='active'&&isFuture(o)&&quorumLabel(o)?`<span class="pill ${missingForQuorum(o)?'orange':'quorum-ok'}" data-quorum>${escapeHtml(quorumLabel(o))}</span>`:'';
 const activityCategory=o=>CATEGORIES.includes(o.category)?o.category:placeById(o.placeId)?.categories?.[0]||'Bibliotheken';
 const persist=()=>{const ok=storageWritable&&storageSet(STORAGE_KEY,JSON.stringify(db));storageIssue=ok?'':'Speichern ist nicht möglich. Änderungen bleiben nur bis zum Neuladen. Bitte die Demo-Sicherung herunterladen.';updateStorageStatus();return ok};
 function updateStorageStatus(){const el=document.getElementById('storageStatus');if(el){el.textContent=storageIssue;el.classList.toggle('hidden',!storageIssue)}}
@@ -183,7 +204,8 @@ function filteredPlaces(){let q=ui.placeQuery;return realPlaces.filter(p=>
   (ui.district===ALL_DISTRICTS||p.district===ui.district)&&(!ui.selectedCats.size||p.categories.some(c=>ui.selectedCats.has(c)))&&
   anyMatch(`${p.name} ${p.categories.join(' ')} ${p.address} ${p.district}`,q));
 }
-function visibleActivities(){return sorted(db.activities.filter(a=>a.status==='active'&&isFuture(a)&&validActivityPlace(a)&&
+function quickMatch(a){if(!ui.actQuick)return true;const today=dateYMD(new Date());if(ui.actQuick==='today')return a.date===today;let end=new Date();end.setDate(end.getDate()+6);return a.date>=today&&a.date<=dateYMD(end)}
+function visibleActivities(){return sorted(db.activities.filter(a=>a.status==='active'&&isFuture(a)&&validActivityPlace(a)&&quickMatch(a)&&
   (ui.actDistrict===ALL_DISTRICTS||placeById(a.placeId)?.district===ui.actDistrict)&&
   (ui.actCategory==='Alle'||activityCategory(a)===ui.actCategory)&&
   (!ui.actDate||a.date===ui.actDate)&&(!ui.actSpots||spaces(a)>0)&&
@@ -288,7 +310,7 @@ function discover(){if(ui.detail)return placeDetail(ui.detail);
   <div class="mobile-toggle" aria-label="Karte oder Liste">${btn('mobile-mode',`${icon('map')} Karte`,ui.mobileMode==='map'?'btn':'btn secondary',{mode:'map'})}${btn('mobile-mode',`${icon('list')} Liste`,ui.mobileMode==='list'?'btn':'btn secondary',{mode:'list'})}</div>
   <div class="discover-grid"><div id="mapArea">${mapView()}</div><div id="discoverResults">${discoverResults()}</div></div>${discoverPreview()}`;
 }
-function updatePlaceFilters(fit=true){if(ui.page!=='Entdecken'||ui.detail)return;
+function updatePlaceFilters(fit=true){saveMapFilters();if(ui.page!=='Entdecken'||ui.detail)return;
   if(ui.selectedPlace&&!filteredPlaces().some(p=>p.id===ui.selectedPlace))ui.selectedPlace=null;
   let target=document.getElementById('discoverResults');if(target)target.innerHTML=discoverResults();
   for(const item of document.querySelectorAll('.category-chip'))item.setAttribute('aria-pressed',String(ui.selectedCats.has(item.dataset.category)));
@@ -314,19 +336,25 @@ function placeDetail(id){const p=placeById(id);if(!p)return `<div class="empty">
   ${placeFact('place-equipment',library?'Lernplätze & Ausstattung':'Sportarten / Ausstattung',library?'book':'basketball',usefulInfo)}
   </div>
   ${library&&p.website?`<p class="place-website">${linkTo(p.website,'Website der Bibliothek')} ${icon('arrow')}</p>`:''}
-  <div class="place-detail-actions">${btn('new-activity',`${icon('plus')} Hier ${library?'Lerntreffen':'Sporttreffen'} erstellen`,'btn orange place-primary-action',{place:p.id})}</div>
+  <div class="place-detail-actions">${btn('new-activity',`${icon('plus')} Hier ${library?'Lerntreffen':'Sporttreffen'} erstellen`,'btn orange place-primary-action',{place:p.id})}${btn('copy-link',`${icon('arrow')} Link kopieren`,'btn ghost place-copy-link',{kind:'place'})}</div>
   <section class="place-activities" aria-labelledby="place-activities-heading"><h2 id="place-activities-heading">Geplante Aktivitäten an diesem Ort</h2><div class="cards-two">${acts.map(activityCard).join('')||'<div class="empty">Noch keine Aktivitäten an diesem Ort.</div>'}</div></section></div></div>`;
 }
 function dataCredits(){return `<details class="data-credits"><summary>Quellen & Lizenzen</summary><p>Orts- und Grenzdaten: © Stadt Mannheim (2026), <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noopener noreferrer">Datenlizenz Deutschland – Namensnennung 2.0</a>, bearbeitet.</p><p>Bereitsteller: <a href="https://www.mannheim.de" target="_blank" rel="noopener noreferrer">Stadt Mannheim</a> · <a href="https://www.gis-mannheim.de/mannheim/mod_ogc/index.php" target="_blank" rel="noopener noreferrer">Mannheimer Geodatendienste</a> · <a href="https://www.mannheim.de/de/bildung-staerken/stadtbibliothek/adressen-und-oeffnungszeiten" target="_blank" rel="noopener noreferrer">Stadtbibliothek Mannheim</a>.</p><p>Karten und ergänzende Ortsdaten: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap-Mitwirkende, ODbL</a> · <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>. Die Öffnungszeiten stammen aus der jeweils angegebenen Einrichtung oder OpenStreetMap. <a href="./data/QUELLEN.md" target="_blank" rel="noopener noreferrer">Ausführliche Quellenangaben</a></p></details>`}
+function relativeDay(day,ref=new Date()){if(!/^\d{4}-\d\d-\d\d$/.test(day||''))return '';
+  const a=new Date(ref.getFullYear(),ref.getMonth(),ref.getDate(),12),b=new Date(`${day}T12:00:00`),diff=Math.round((b-a)/864e5);
+  return diff===0?'Heute':diff===1?'Morgen':diff===2?'Übermorgen':diff>=3&&diff<=6?`In ${diff} Tagen`:''}
+function isRunning(o,ref=new Date()){const start=minutesOf(o.date,o.time),endRaw=o.endTime?minutesOf(o.date,o.endTime):NaN,end=endRaw>start?endRaw:start+60*60*1000;return o.status==='active'&&start<=+ref&&+ref<end}
+function whenShort(o,ref=new Date()){if(isRunning(o,ref))return `Läuft gerade · seit ${o.time} Uhr`;const rel=relativeDay(o.date,ref);return rel?`${rel}, ${o.time} Uhr`:describeTime(o)}
+function whenLong(o,ref=new Date()){const rel=isRunning(o,ref)?'Läuft gerade':relativeDay(o.date,ref);return `${rel?rel+' · ':''}${describeTime(o)}${o.endTime?' – '+o.endTime+' Uhr':''}`}
 function activityCard(o){const place=placeById(o.placeId),status=!place?'Ort neu zuordnen':o.status==='cancelled'?'Abgesagt':!isFuture(o)?'Vergangen':spaces(o)===0?'Ausgebucht':`${spaces(o)} ${spaces(o)===1?'Platz':'Plätze'} frei`,joined=activityIsJoined(o),learning=o.type==='lernen';
   const date=new Date(`${o.date}T${o.time||'12:00'}`),month=date.toLocaleDateString('de-DE',{month:'short'}),day=date.getDate();
   return `<article class="activity-card ${learning?'is-learning':'is-sport'}"><div class="activity-art"><div class="activity-art-pattern" aria-hidden="true"></div><span class="activity-art-icon" aria-hidden="true">${icon(learning?'book':CATEGORY_ICONS[activityCategory(o)]||'basketball')}</span><span class="activity-kind">${icon(learning?'book':'basketball')} ${learning?'Lerntreffen':'Sporttreffen'}</span><span class="activity-date"><strong>${day}</strong><span>${escapeHtml(month)}</span></span></div>
-  <div class="activity-inner"><div class="sectionrow activity-status-row">${pill('Demo-Treffen','gray')}<span class="pill ${spaces(o)===0?'red':'gray'}">${escapeHtml(status)}</span>${joined?pill(`${icon('check')} Du bist dabei`,'joined-status'):''}</div>
-  <h3>${escapeHtml(o.title)}</h3><div class="card-meta activity-major-meta"><span>${icon('clock')} ${escapeHtml(describeTime(o))}</span><span>${icon('location')} ${escapeHtml(place?.district||'Nicht zugeordnet')}</span></div>
+  <div class="activity-inner"><div class="sectionrow activity-status-row">${pill('Demo-Treffen','gray')}${quorumPill(o)}<span class="pill ${spaces(o)===0?'red':'gray'}">${escapeHtml(status)}</span>${joined?pill(`${icon('check')} Du bist dabei`,'joined-status'):''}</div>
+  <h3>${escapeHtml(o.title)}</h3><div class="card-meta activity-major-meta"><span data-when>${icon('clock')} ${escapeHtml(whenShort(o))}</span><span>${icon('location')} ${escapeHtml(place?.district||'Nicht zugeordnet')}</span></div>
   <p class="small muted activity-place">${icon('map')} ${escapeHtml(place?.name||'Ort nicht verfügbar')}</p><div class="card-meta activity-minor-meta"><span>${icon('users')} ${o.attendees.length}/${o.max} Teilnehmende</span><span>${icon('user')} ${escapeHtml(username(o.hostId))}</span></div>
   <div class="foot">${pill(o.hostId===me()?'Von dir organisiert':joined?'Teilnahme bestätigt':'Offenes Treffen','white')}${btn('details-activity',`Details ${icon('arrow')}`,'btn secondary sm',{id:o.id})}</div></div></article>`;
 }
-function activityFiltersUI(){return `<div class="card activity-filter-card"><div class="filters filters-activities">
+function activityFiltersUI(){return `<div class="card activity-filter-card"><div class="quick-filters" role="group" aria-label="Schnellfilter Zeitraum">${[['today','Heute'],['week','Diese Woche']].map(([mode,label])=>`<button type="button" class="btn sm ${ui.actQuick===mode?'':'secondary'}" data-action="activity-quick" data-mode="${mode}" aria-pressed="${ui.actQuick===mode}">${icon('calendar')} ${label}</button>`).join('')}</div><div class="filters filters-activities">
   <label class="field">Aktivität suchen<input id="activitySearch" data-filter="activity-query" value="${attr(ui.activityQuery)}" placeholder="Sportart, Thema oder Host" type="search"></label>
   <label class="field">Stadtbezirk<select data-filter="activity-district">${options(DISTRICTS,ui.actDistrict)}</select></label>
   <label class="field">Kategorie<select data-filter="activity-category">${options(['Alle',...CATEGORIES],ui.actCategory)}</select></label>
@@ -334,13 +362,13 @@ function activityFiltersUI(){return `<div class="card activity-filter-card"><div
   <div class="filter-toolbar"><label class="check-row"><input type="checkbox" data-filter="activity-spots" ${ui.actSpots?'checked':''}> Nur freie Plätze</label>
   <label class="check-row"><input type="checkbox" data-filter="activity-mine" ${ui.actMine?'checked':''}> Meine Treffen und Teilnahmen</label>
   ${btn('reset-activity-filters','Filter zurücksetzen','btn ghost sm')}</div></div>`}
-function activityResults(){const list=visibleActivities();return `<div class="sectionrow section-heading" style="margin:20px 0 12px"><h2>Kommende Aktivitäten</h2><span class="small muted">${list.length} Ergebnisse · Nächster Termin zuerst</span></div><div class="cards-two activity-results-grid">${list.map(activityCard).join('')||`<div class="empty"><h3>Keine passenden Aktivitäten</h3><p>Ändere die Suche oder den Filter.</p>${btn('reset-activity-filters','Filter zurücksetzen','btn secondary sm')}</div>`}</div>`}
+function activityResults(){const list=visibleActivities();return `<div class="sectionrow section-heading" style="margin:20px 0 12px"><h2>Kommende Aktivitäten</h2><span class="small muted">${list.length} Ergebnisse · Nächster Termin zuerst</span></div><div class="cards-two activity-results-grid">${list.map(activityCard).join('')||(ui.actQuick==='today'?`<div class="empty"><h3>Heute ist noch nichts geplant</h3><p>Leg selbst ein Treffen an – vielleicht sind andere auch spontan dabei.</p>${btn('new-activity',`${icon('plus')} Treffen für heute erstellen`,'btn orange sm')}</div>`:'')||`<div class="empty"><h3>Keine passenden Aktivitäten</h3><p>Ändere die Suche oder den Filter.</p>${btn('reset-activity-filters','Filter zurücksetzen','btn secondary sm')}</div>`}</div>`}
 function activities(){if(ui.detail)return activityDetail(ui.detail);return pageHeading('Gemeinsam wird mehr draus.','Finde deine nächste Basketballrunde oder ein gemeinsames Lerntreffen.')+activityFiltersUI()+`<div id="activityResults">${activityResults()}</div>`}
 function activityDetail(id){const o=activityById(id);if(!o)return `<div class="empty">Dieses Treffen existiert nicht mehr.</div>`;
   const place=placeById(o.placeId),mine=activityIsJoined(o),owner=o.hostId===me(),cancelled=o.status==='cancelled',library=o.type==='lernen';
   return `<div class="detail">${back('Aktivitäten')}<div class="card"><div class="detail-head"><div><div class="card-chips">${pill(library?`${icon('book')} Lerntreffen`:`${catIcon(activityCategory(o))} Sporttreffen`,'orange')}${badgeCategory(activityCategory(o))}</div><h1>${escapeHtml(o.title)}</h1><p>${escapeHtml(o.description)}</p></div>${pill(!place?'Ort neu zuordnen':cancelled?'Abgesagt':!isFuture(o)?'Vergangen':spaces(o)===0?'Ausgebucht':`${spaces(o)} ${spaces(o)===1?'Platz':'Plätze'} frei`,cancelled?'red':'')}</div>
-  <div class="detail-rows"><div><div class="section-caption">Termin & Ort</div><p>${icon('calendar')} ${escapeHtml(describeTime(o))}${o.endTime?' – '+escapeHtml(o.endTime)+' Uhr':''}</p><p>${icon('location')} ${escapeHtml(place?.name||'Ort fehlt')} · ${escapeHtml(place?.district||'')}</p><p class="small muted">Treffpunkt: ${escapeHtml(o.meetingPoint||'Noch nicht konkretisiert')}</p></div>
-  <div><div class="section-caption">Teilnahme</div><p>${icon('users')} ${o.attendees.length}/${o.max} Teilnehmende</p><p>${icon('user')} Host: ${escapeHtml(username(o.hostId))}</p><p class="small muted">Gewünschte Zielgruppe: ${o.ageMax?`${o.ageMin}–${o.ageMax} Jahre`:'Alle Studierenden ab 18'}</p></div></div>
+  <div class="detail-rows"><div><div class="section-caption">Termin & Ort</div><p data-when>${icon('calendar')} ${escapeHtml(whenLong(o))}</p><p>${icon('location')} ${escapeHtml(place?.name||'Ort fehlt')} · ${escapeHtml(place?.district||'')}</p><p class="small muted">Treffpunkt: ${escapeHtml(o.meetingPoint||'Noch nicht konkretisiert')}</p></div>
+  <div><div class="section-caption">Teilnahme</div><p>${icon('users')} ${o.attendees.length}/${o.max} Teilnehmende</p>${o.minParticipants>1?`<p class="small muted">Findet statt ab ${o.minParticipants} Personen · ${escapeHtml(quorumLabel(o))}</p>`:''}<p>${icon('user')} Host: ${escapeHtml(username(o.hostId))}</p><p class="small muted">Gewünschte Zielgruppe: ${o.ageMax?`${o.ageMin}–${o.ageMax} Jahre`:'Alle Studierenden ab 18'}</p></div></div>
   ${library?`<h3>Lernziel</h3><p><strong>Modul / Lernthema:</strong> ${escapeHtml(o.topic||'Nicht angegeben')}</p><p><strong>Ziel:</strong> ${escapeHtml(o.goal||'Nicht angegeben')}</p>`:
   `<h3>Training / Spiel</h3><p><strong>Niveau:</strong> ${escapeHtml(o.level||'Offen für alle')}</p>${o.equipment?`<p><strong>Mitbringen:</strong> ${escapeHtml(o.equipment)}</p>`:''}`}
   ${o.groupId&&groupById(o.groupId)?`<p><strong>Zugehörige Gruppe:</strong> <button class="btn ghost sm" data-action="details-group" data-id="${attr(o.groupId)}">${escapeHtml(groupById(o.groupId).name)} ${icon('arrow')}</button></p>`:''}
@@ -348,6 +376,8 @@ function activityDetail(id){const o=activityById(id);if(!o)return `<div class="e
   ${!place?'<p class="notice">Der frühere Ort ist außerhalb des neuen Gebiets oder nicht ausreichend belegt. Dieses Treffen wird nicht als aktuelles Angebot gezeigt. Bitte einen gültigen realen Ort zuordnen.</p>':''}
   <div class="action-row" style="margin-top:19px">${owner&&!cancelled&&isFuture(o)?`${btn('edit-activity',`${icon('edit')} Bearbeiten`,'btn secondary',{id:o.id})}${btn('cancel-activity','Treffen absagen','btn danger',{id:o.id})}`:owner?pill(cancelled?'Dieses Treffen ist abgesagt':'Dieses Treffen liegt in der Vergangenheit','gray'):
   !cancelled&&isFuture(o)&&validActivityPlace(o)&&(mine||spaces(o)>0)?btn('toggle-activity',mine?`${icon('x')} Teilnahme zurückziehen`:`${icon('plus')} Beitreten`,mine?'btn secondary':'btn orange',{id:o.id}):pill(cancelled?'Dieses Treffen ist abgesagt':!isFuture(o)?'Dieses Treffen ist vorbei':!place?'Ort muss neu zugeordnet werden':'Alle Plätze sind belegt','gray')}
+  ${(mine||owner)&&!cancelled&&isFuture(o)?btn('calendar-export',`${icon('calendar')} In Kalender`,'btn secondary',{id:o.id}):''}
+  ${btn('copy-link',`${icon('arrow')} Link kopieren`,'btn ghost',{kind:'activity'})}
   ${btn('report',`${icon('report')} Melden`,'btn ghost',{kind:'Aktivität',id:o.id})}</div>
   ${!owner&&!mine&&!cancelled&&spaces(o)===0?'<p class="error" role="status">Ausgebucht. Momentan sind keine Plätze mehr frei.</p>':''}
   <div class="divider"></div><h2>Aktivitätschat</h2>${mine&&!cancelled?chat('a',o.id):`<div class="empty">${icon('message')} Der Chat ist nur für Teilnehmende dieses Treffens zugänglich.</div>`}
@@ -363,6 +393,7 @@ function groupDetail(id){const o=groupById(id);if(!o)return '<div class="empty">
   return `<div class="detail">${back('Gruppen')}<div class="card"><div class="eyebrow">Dauerhafte Gemeinschaft</div><h1>${icon('users','big')} ${escapeHtml(o.name)}</h1><p>${escapeHtml(o.description)}</p><div class="card-chips">${pill(escapeHtml(o.district))}${pill(escapeHtml(o.focus),'gray')}${pill(`${o.members.length} Mitglieder`,'gray')}</div>
   <div class="section-caption">Mitglieder</div><div class="member-pills">${o.members.map(id=>`<span>${icon('user')} ${escapeHtml(username(id))}</span>`).join('')}</div>
   <div class="action-row" style="margin:17px 0">${btn('toggle-group',joined?'Gruppe verlassen':`${icon('plus')} Gruppe beitreten`,joined?'btn secondary':'btn orange',{id})}
+  ${btn('copy-link',`${icon('arrow')} Link kopieren`,'btn ghost',{kind:'group'})}
   ${btn('report',`${icon('report')} Melden`,'btn ghost',{kind:'Gruppe',id})}
   ${joined?btn('new-activity',`${icon('plus')} Treffen in Gruppe planen`,'btn secondary',{group:id}):''}</div>
   <div class="divider"></div><h2>Kommende Gruppenaktivitäten</h2><div class="cards-two">${acts.map(activityCard).join('')||'<div class="empty">Noch keine Aktivitäten geplant.</div>'}</div>
@@ -404,7 +435,20 @@ function render(){
   if(ui.page==='Entdecken'&&!ui.detail){mountMap();updateOSMStatus()}
   if(ui.modal)showModal();
 }
-function navigate(page,detail=null){ui.page=page;ui.detail=detail;ui.chat=null;closeModal(false);render();window.scrollTo({top:0,behavior:'instant'});document.getElementById('main')?.focus({preventScroll:true})}
+const PAGE_SLUGS={'Entdecken':'entdecken','Aktivitäten':'aktivitaeten','Gruppen':'gruppen','Chats':'chats','Mein Profil':'profil'};
+function hashFor(page,detail){return `#/${PAGE_SLUGS[page]||'entdecken'}${detail?'/'+encodeURIComponent(detail):''}`}
+function routeFromHash(hash=location.hash){const m=/^#\/([a-z]+)(?:\/(.+))?$/.exec(hash||'');if(!m)return null;
+  const page=Object.keys(PAGE_SLUGS).find(k=>PAGE_SLUGS[k]===m[1]);if(!page)return null;
+  let detail=null;if(m[2]&&['Entdecken','Aktivitäten','Gruppen'].includes(page)){try{detail=decodeURIComponent(m[2])}catch{detail=null}}
+  return {page,detail}}
+function syncHash(){const h=hashFor(ui.page,ui.detail);if(location.hash!==h){try{history.pushState(null,'',h)}catch{}}}
+async function copyCurrentLink(kind){const url=location.href;let ok=false;
+  try{await navigator.clipboard.writeText(url);ok=true}catch{
+    const t=document.createElement('textarea');t.value=url;t.setAttribute('readonly','');t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();
+    try{ok=document.execCommand('copy')}catch{ok=false}t.remove()}
+  const note=kind==='place'?'':' Hinweis: Treffen und Gruppen sind in dieser Demo nur in diesem Browser gespeichert.';
+  announce(ok?`Link kopiert.${note}`:`Link konnte nicht kopiert werden: ${url}`)}
+function navigate(page,detail=null,fromHistory=false){ui.page=page;ui.detail=detail;ui.chat=null;closeModal(false);if(!fromHistory)syncHash();render();window.scrollTo({top:0,behavior:'instant'});document.getElementById('main')?.focus({preventScroll:true})}
 function field(name,label,value='',extra='',span=''){return `<label class="field ${span}" data-field="${name}">${escapeHtml(label)}${extra.startsWith('textarea')?`<textarea name="${attr(name)}" ${extra.replace(/^textarea/,'')} >${escapeHtml(value)}</textarea>`:`<input name="${attr(name)}" value="${attr(value)}" ${extra}>`}<span class="error hidden" data-error="${name}" role="alert"></span></label>`}
 function selectField(name,label,items,current='',span=''){return `<label class="field ${span}" data-field="${name}">${escapeHtml(label)}<select name="${attr(name)}">${options(items,current)}</select><span class="error hidden" data-error="${name}" role="alert"></span></label>`}
 function fieldErrorsReset(form){form.querySelectorAll('[aria-invalid]').forEach(x=>{x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby')});form.querySelectorAll('.field.invalid').forEach(x=>x.classList.remove('invalid'));form.querySelectorAll('[data-error]').forEach(x=>{x.classList.add('hidden');x.textContent=''})}
@@ -426,6 +470,7 @@ function modalActivity(){const info=ui.modalData||{},old=info.id?activityById(in
   ${field('time','Beginn *',time,'type="time" required')}
   ${field('endTime','Ende (optional)',old?.endTime||'','type="time"')}
   ${field('max','Maximale Teilnehmende *',old?.max||8,'type="number" required min="1" max="200"')}
+  ${field('minParticipants','Findet statt ab (optional)',old?.minParticipants||'','type="number" min="1" max="200" placeholder="z. B. 4"')}
   ${field('meetingPoint','Genauer Treffpunkt *',old?.meetingPoint||'','required maxlength="180" placeholder="z. B. vor dem Eingang"','span-2')}
   <label class="field span-2">Zugehörige Gruppe (optional)<select name="groupId"><option value="">Keine Gruppe</option>${ownedGroups().map(g=>`<option value="${attr(g.id)}" ${g.id===(old?.groupId||info.group)?'selected':''}>${escapeHtml(g.name)}</option>`).join('')}</select></label>
   </div>
@@ -481,11 +526,19 @@ function modalReport(){return `<h2>Inhalt melden</h2><p class="muted">Diese Meld
 function showModal(){if(!ui.modal)return;document.querySelector('.modal-backdrop')?.remove();let templates={activity:modalActivity,group:modalGroup,profile:modalProfile,login:modalLogin,register:modalRegister,report:modalReport};
   const contents=templates[ui.modal]?.()||'';document.getElementById('app').inert=true;
   let backdrop=document.createElement('div');backdrop.className='modal-backdrop';backdrop.innerHTML=`<section class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="sectionrow"><span class="eyebrow">StadtConnect Mannheim</span>${btn('close-modal',`${icon('x')} Schließen`,'btn ghost sm modal-close')}</div>${contents}</section>`;
-  backdrop.querySelector('h2')?.setAttribute('id','modalTitle');backdrop.addEventListener('click',ev=>{if(ev.target===backdrop)closeModal()});document.body.appendChild(backdrop);
+  backdrop.querySelector('h2')?.setAttribute('id','modalTitle');backdrop.addEventListener('click',ev=>{if(ev.target===backdrop)requestCloseModal()});addCharCounters(backdrop);document.body.appendChild(backdrop);
   document.body.style.overflow='hidden';requestAnimationFrame(()=>backdrop.querySelector('input,select,button')?.focus());
 }
-function openModal(mode,info={}){ui.modal=mode;ui.modalData=info;if(!document.querySelector('.modal-backdrop')?.contains(document.activeElement))ui.focusReturn=document.activeElement;showModal()}
-function closeModal(restore=true){document.querySelector('.modal-backdrop')?.remove();document.body.style.overflow='';document.getElementById('app').inert=false;ui.modal=null;ui.modalData=null;if(restore){if(ui.focusReturn?.isConnected)ui.focusReturn.focus();else document.querySelector('.primary-cta')?.focus()}}
+const GUARDED_FORMS=['activity','group','profile'];
+function modalFormState(){const form=document.querySelector('.modal-dialog form');if(!form)return null;
+  return JSON.stringify([...form.elements].filter(el=>el.name).map(el=>[el.name,el.type==='checkbox'||el.type==='radio'?el.checked:el.value]))}
+function modalIsDirty(){return GUARDED_FORMS.includes(ui.modal)&&ui.formSnapshot!=null&&modalFormState()!==ui.formSnapshot}
+function requestCloseModal(){if(modalIsDirty()&&!confirm('Änderungen verwerfen? Deine Eingaben in diesem Formular gehen verloren.'))return;closeModal()}
+function addCharCounters(root){root.querySelectorAll('textarea[maxlength]').forEach(t=>{if(t.nextElementSibling?.classList.contains('char-count'))return;
+  const c=document.createElement('small');c.className='char-count';c.setAttribute('aria-hidden','true');t.after(c);updateCharCounter(t)})}
+function updateCharCounter(t){const c=t.nextElementSibling;if(!c?.classList.contains('char-count'))return;const n=t.value.length,max=t.maxLength;c.textContent=`${n} / ${max}`;c.classList.toggle('near-limit',n>=max*0.9)}
+function openModal(mode,info={}){ui.modal=mode;ui.modalData=info;if(!document.querySelector('.modal-backdrop')?.contains(document.activeElement))ui.focusReturn=document.activeElement;showModal();ui.formSnapshot=modalFormState()}
+function closeModal(restore=true){document.querySelector('.modal-backdrop')?.remove();document.body.style.overflow='';document.getElementById('app').inert=false;ui.modal=null;ui.modalData=null;ui.formSnapshot=null;if(restore){if(ui.focusReturn?.isConnected)ui.focusReturn.focus();else document.querySelector('.primary-cta')?.focus()}}
 function updateActivityForm(){let form=document.getElementById('activityForm');if(!form)return;let type=form.elements.type.value==='Lerntreffen'?'lernen':'sport';
   let cats=type==='lernen'?['Bibliotheken']:SPORT_CATEGORIES;
   let category=form.elements.category,chosen=category.value;category.innerHTML=options(cats,cats.includes(chosen)?chosen:cats[0]);
@@ -505,6 +558,7 @@ function submitActivity(form){fieldErrorsReset(form);let f=formData(form);let ty
   if(!CATEGORIES.includes(category)||(type==='lernen')!==(category==='Bibliotheken')){fieldError(form,'category','Bitte eine gültige Kategorie wählen.');invalid=true}
   if(type==='lernen')invalid=requireFields(form,[['topic','Lernthema'],['goal','Lernziel']])||invalid;
   let max=Number(f.max);if(!Number.isInteger(max)||max<1||max>200){fieldError(form,'max','Bitte 1 bis 200 Plätze eingeben.');invalid=true}
+  let minParticipants=null;if(String(f.minParticipants||'').trim()){minParticipants=Number(f.minParticipants);if(!Number.isInteger(minParticipants)||minParticipants<1||minParticipants>max){fieldError(form,'minParticipants',`Bitte eine Zahl von 1 bis ${Number.isInteger(max)?max:200} eingeben (höchstens die maximale Teilnehmerzahl).`);invalid=true}}
   const old=ui.modalData?.id?activityById(ui.modalData.id):null;
   if(old&&(old.hostId!==me()||old.status!=='active'||!isFuture(old))){announce('Nur der Host darf bearbeiten.');return}
   if(old&&max<old.attendees.length){fieldError(form,'max',`Es sind bereits ${old.attendees.length} Personen angemeldet.`);invalid=true}
@@ -519,7 +573,7 @@ function submitActivity(form){fieldErrorsReset(form);let f=formData(form);let ty
   let group=db.groups.find(g=>g.id===f.groupId&&g.members.includes(me()));
   let item={id:old?.id||randomId('activity'),type,title:f.title.trim(),description:f.description.trim(),hostId:me(),placeId:f.placeId,category,date:f.date,time:f.time,endTime:f.endTime||'',max,
     attendees:old?.attendees||[me()],ageMin,ageMax,groupId:group?.id||null,
-    level:type==='sport'?f.level:'',equipment:type==='sport'?f.equipment.trim():'',topic:type==='lernen'?f.topic.trim():'',goal:type==='lernen'?f.goal.trim():'',meetingPoint:f.meetingPoint.trim(),status:'active'};
+    level:type==='sport'?f.level:'',equipment:type==='sport'?f.equipment.trim():'',topic:type==='lernen'?f.topic.trim():'',goal:type==='lernen'?f.goal.trim():'',meetingPoint:f.meetingPoint.trim(),minParticipants,status:'active'};
   if(old)Object.assign(old,item);else db.activities.push(item);
   if(selectedPlace.real&&!db.places.some(p=>p.id===selectedPlace.id))db.places.push({...selectedPlace});
   persist();closeModal(false);navigate('Aktivitäten',item.id);announce(old?'Treffen aktualisiert.':'Treffen veröffentlicht.');
@@ -542,9 +596,26 @@ function submitChat(form){const key=form.dataset.key,[type,id]=key.split(':'),al
 function submitReport(form){fieldErrorsReset(form);let reason=form.elements.reason.value.trim();if(!reason){fieldError(form,'reason','Bitte einen Grund angeben.');return}
   db.reports.push({type:ui.modalData.kind,id:ui.modalData.id,reason,at:new Date().toISOString()});persist();closeModal();announce('Meldung gespeichert (nur in dieser Demo).')}
 function resetDemo(){if(!confirm('Alle Änderungen dieser Studierenden-Demo (inklusive Chats und Teilnahmen) zurücksetzen? Die archivierten früheren Daten bleiben als Sicherung erhalten.'))return;
-  db={...seed(),places:[]};ui={page:'Entdecken',detail:null,modal:null,modalData:null,selectedPlace:null,chat:null,placeQuery:'',district:ALL_DISTRICTS,selectedCats:new Set(),activityQuery:'',actDistrict:ALL_DISTRICTS,actCategory:'Alle',actDate:'',actSpots:false,actMine:false,groupQuery:'',mobileMode:'map',sortGroups:'all'};
-  migrationNote='';storageWritable=true;persist();closeModal(false);render();announce('Demodaten zurückgesetzt.')}
+  db={...seed(),places:[]};ui={page:'Entdecken',detail:null,modal:null,modalData:null,selectedPlace:null,chat:null,placeQuery:'',district:ALL_DISTRICTS,selectedCats:new Set(),activityQuery:'',actDistrict:ALL_DISTRICTS,actCategory:'Alle',actDate:'',actSpots:false,actMine:false,actQuick:'',groupQuery:'',mobileMode:'map',sortGroups:'all'};
+  migrationNote='';storageWritable=true;clearActivityFilters();try{localStorage.removeItem(MAP_FILTER_KEY)}catch{}persist();closeModal(false);render();announce('Demodaten zurückgesetzt.')}
 function exportData(){let keys=[];try{keys=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k?.startsWith(RECOVERY_KEY))}catch{}const snapshots=Object.fromEntries(keys.map(k=>[k,storageGet(k)]));const blob=new Blob([JSON.stringify({savedAt:new Date().toISOString(),data:db,legacy:storageGet(LEGACY_ARCHIVE_KEY),recovery:snapshots},null,2)],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='stadtconnect-demo-sicherung.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function icsText(s){return String(s??'').replace(/\\/g,'\\\\').replace(/;/g,'\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n')}
+function icsFold(line){const enc=new TextEncoder(),out=[];let rest=line,limit=75;
+  while(enc.encode(rest).length>limit){let cut=Math.min(rest.length,limit);while(enc.encode(rest.slice(0,cut)).length>limit)cut--;out.push(rest.slice(0,cut));rest=' '+rest.slice(cut)}
+  out.push(rest);return out.join('\r\n')}
+function icsStamp(ms){return new Date(ms).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'')}
+function activityICS(o){const place=placeById(o.placeId),start=minutesOf(o.date,o.time),endRaw=o.endTime?minutesOf(o.date,o.endTime):NaN,end=endRaw>start?endRaw:start+60*60*1000;
+  const where=place?[place.name,...StadtInfo.view(place).location].join(', '):'Mannheim';
+  const details=[o.description,o.meetingPoint?`Treffpunkt: ${o.meetingPoint}`:'',`Host: ${username(o.hostId)}`,'StadtConnect Mannheim (Demo) – die Fläche wird nicht reserviert.'].filter(Boolean).join('\n');
+  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//StadtConnect Mannheim//Treffen//DE','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT',
+    `UID:${o.id}@stadtconnect-mannheim.invalid`,`DTSTAMP:${icsStamp(Date.now())}`,`DTSTART:${icsStamp(start)}`,`DTEND:${icsStamp(end)}`,
+    `SUMMARY:${icsText(o.title)}`,`LOCATION:${icsText(where)}`,`DESCRIPTION:${icsText(details)}`,...(place?[`GEO:${place.lat};${place.lon}`]:[]),'END:VEVENT','END:VCALENDAR'];
+  return lines.map(icsFold).join('\r\n')+'\r\n'}
+function downloadCalendar(id){const o=activityById(id);if(!o||o.status!=='active'||!isFuture(o)){announce('Dieses Treffen kann nicht mehr exportiert werden.');return}
+  const slug=o.title.toLocaleLowerCase('de').normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'treffen';
+  const url=URL.createObjectURL(new Blob([activityICS(o)],{type:'text/calendar;charset=utf-8'})),a=document.createElement('a');
+  a.href=url;a.download=`stadtconnect-${slug}.ics`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  announce('Kalenderdatei heruntergeladen. Öffne sie, um das Treffen in deinen Kalender zu übernehmen.')}
 function saveBackup(){let legacy=storageGet(LEGACY_ARCHIVE_KEY);if(!legacy){announce('Keine älteren Daten gefunden.');return}let blob=new Blob([legacy],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='stadtconnect-alte-demodaten.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000)}
 function requireDemoLogin(){if(user())return false;openModal('login');announce('Bitte zuerst ein Demo-Profil auswählen.');return true}
 function performAction(action,data){
@@ -561,12 +632,13 @@ function performAction(action,data){
     case 'mobile-mode':ui.mobileMode=data.mode;for(const el of document.querySelectorAll('.maparea,.listarea'))el.classList.toggle('mobile-off',(el.classList.contains('maparea')?data.mode==='list':data.mode==='map'));
       document.querySelectorAll('[data-action="mobile-mode"]').forEach(b=>{b.className=b.dataset.mode===data.mode?'btn':'btn secondary';b.setAttribute('aria-pressed',String(b.dataset.mode===data.mode))});if(data.mode==='map')setTimeout(()=>leafletMap?.invalidateSize(),50);break;
     case 'reset-group-filters':ui.groupQuery='';ui.sortGroups='all';render();break;
-    case 'reset-activity-filters':ui.activityQuery='';ui.actDistrict=ALL_DISTRICTS;ui.actCategory='Alle';ui.actDate='';ui.actSpots=false;ui.actMine=false;render();break;
+    case 'reset-activity-filters':ui.activityQuery='';ui.actDistrict=ALL_DISTRICTS;ui.actCategory='Alle';ui.actDate='';ui.actSpots=false;ui.actMine=false;ui.actQuick='';clearActivityFilters();render();break;
+    case 'activity-quick':ui.actQuick=ui.actQuick===data.mode?'':data.mode;if(ui.actQuick)ui.actDate='';saveActivityFilters();render();document.querySelector(`[data-action="activity-quick"][data-mode="${data.mode}"]`)?.focus();announce(ui.actQuick?`Filter ${data.mode==='today'?'Heute':'Diese Woche'} aktiv.`:'Zeitraum-Filter aufgehoben.');break;
     case 'new-activity':if(!requireDemoLogin())openModal('activity',{place:data.place,group:data.group});break;
     case 'edit-activity':if(!requireDemoLogin()&&activityById(data.id)?.hostId===me())openModal('activity',{id:data.id});break;
     case 'new-group':if(!requireDemoLogin())openModal('group');break;
     case 'edit-profile':if(!requireDemoLogin())openModal('profile');break;
-    case 'close-modal':closeModal();break;
+    case 'close-modal':requestCloseModal();break;
     case 'login':openModal('login');break;
     case 'register':openModal('register');break;
     case 'logout':db.activeUserId=null;persist();navigate('Mein Profil');announce('Vom Demo-Profil abgemeldet.');break;
@@ -584,6 +656,8 @@ function performAction(action,data){
     case 'reset-demo':resetDemo();break;
     case 'export-legacy':saveBackup();break;
     case 'export-data':exportData();break;
+    case 'calendar-export':downloadCalendar(data.id);break;
+    case 'copy-link':copyCurrentLink(data.kind);break;
     default:break;
   }
 }
@@ -592,26 +666,26 @@ document.addEventListener('click',ev=>{
   ev.preventDefault();performAction(button.dataset.action,button.dataset);
 });
 document.addEventListener('input',ev=>{
-  const target=ev.target;
+  const target=ev.target;if(target.matches?.('textarea[maxlength]'))updateCharCounter(target);
   switch(target.dataset.filter){
     case 'place-query':ui.placeQuery=target.value;updatePlaceFilters();break;
-    case 'activity-query':ui.activityQuery=target.value;let a=document.getElementById('activityResults');if(a)a.innerHTML=activityResults();break;
+    case 'activity-query':ui.activityQuery=target.value;saveActivityFilters();let a=document.getElementById('activityResults');if(a)a.innerHTML=activityResults();break;
     case 'group-query':ui.groupQuery=target.value;let g=document.getElementById('groupResults');if(g)g.innerHTML=groupResults();break;
   }
 });
 document.addEventListener('change',ev=>{
   let t=ev.target;
   switch(t.dataset.filter){
-    case 'district-outlines':ui.showBoundaries=t.checked;if(leafletMap&&boundaryLayer){if(t.checked)boundaryLayer.addTo(leafletMap);else leafletMap.removeLayer(boundaryLayer)}break;
+    case 'district-outlines':ui.showBoundaries=t.checked;saveMapFilters();if(leafletMap&&boundaryLayer){if(t.checked)boundaryLayer.addTo(leafletMap);else leafletMap.removeLayer(boundaryLayer)}break;
     case 'group-mine':ui.sortGroups=t.checked?'mine':'all';document.getElementById('groupResults').innerHTML=groupResults();break;
     case 'place-district':ui.district=t.value;updatePlaceFilters();break;
     case 'activity-district':ui.actDistrict=t.value;break;
     case 'activity-category':ui.actCategory=t.value;break;
-    case 'activity-date':ui.actDate=t.value;break;
+    case 'activity-date':ui.actDate=t.value;if(ui.actQuick&&t.value){ui.actQuick='';saveActivityFilters();render();return}break;
     case 'activity-spots':ui.actSpots=t.checked;break;
     case 'activity-mine':ui.actMine=t.checked;break;
   }
-  if(t.dataset.filter?.startsWith('activity-')){let box=document.getElementById('activityResults');if(box)box.innerHTML=activityResults()}
+  if(t.dataset.filter?.startsWith('activity-')){saveActivityFilters();let box=document.getElementById('activityResults');if(box)box.innerHTML=activityResults()}
   let form=t.closest('#activityForm');if(form){
     if(t.name==='type')updateActivityForm();
     if(t.name==='category')updateActivityPlaceOptions();
@@ -626,7 +700,7 @@ document.addEventListener('submit',ev=>{
   try{handlers[form.dataset.form]?.(form)}catch(e){console.error('Formularfehler:',e);announce('Die Aktion konnte nicht abgeschlossen werden. Bitte überprüfe die Eingaben.')}
 });
 document.addEventListener('keydown',ev=>{
-  if(ev.key==='Escape'&&ui.modal){ev.preventDefault();closeModal();return}
+  if(ev.key==='Escape'&&ui.modal){ev.preventDefault();requestCloseModal();return}
   if(ui.modal&&ev.key==='Tab'){
     let dialog=document.querySelector('.modal-dialog'),focusables=[...dialog.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')].filter(x=>x.getClientRects().length);
     if(focusables.length){let first=focusables[0],last=focusables.at(-1);if(ev.shiftKey&&document.activeElement===first){ev.preventDefault();last.focus()}else if(!ev.shiftKey&&document.activeElement===last){ev.preventDefault();first.focus()}}
@@ -636,6 +710,8 @@ document.addEventListener('keydown',ev=>{
 });
 document.addEventListener('toggle',ev=>{if(ev.target.id==='discoverFilters')ui.filtersOpen=ev.target.open},true);
 // Zusatzaktion für das kontrollierte Zurücksetzen der Demo-Daten ist im Profil sichtbar.
+{const start=routeFromHash();if(start){ui.page=start.page;ui.detail=start.detail}else{try{history.replaceState(null,'',hashFor(ui.page,ui.detail))}catch{}}}
+window.addEventListener('hashchange',()=>{const r=routeFromHash();if(!r){try{history.replaceState(null,'',hashFor(ui.page,ui.detail))}catch{}return}if(r.page===ui.page&&r.detail===ui.detail)return;navigate(r.page,r.detail,true)});
 render();
 if(realPlaces.length){updateOSMStatus()}
 loadOSM(false);

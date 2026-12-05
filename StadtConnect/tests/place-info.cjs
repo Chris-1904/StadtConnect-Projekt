@@ -1,4 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),info=require('../place-info.js');
+const { createRunDirectory } = require('./test-output.cjs');
+const output = createRunDirectory('place-info');
 const source={kind:'official',label:'Testquelle',url:'https://example.test/library',checkedAt:'2026-10-28T12:00:00Z'},osm={...source,kind:'osm',label:'OpenStreetMap'},checks=[];
 function check(name,value){assert.ok(value,name);checks.push(name);console.log('OK',name)}
 const official=info.parseOfficial(['Montag und Mittwoch | 10 bis 12 Uhr + 13 bis 17.30 Uhr','Dienstag | 10 bis 12 Uhr + 13 bis 19 Uhr','Freitag | 9 bis 14 Uhr'],source);
@@ -29,4 +31,4 @@ check('Genau zwei lokale Orte mit automatisch ausgelesenen offiziellen Zeiten',c
 check('Alle 23 Sportorte bleiben ohne erfundene Öffnungszeiten',data.items.filter(p=>!p.categories.includes('Bibliotheken')).every(p=>info.view(p).openingHours.status==='unknown'));
 check('Automatische Ausstattung Neckarau ist konkret belegt',data.items.find(p=>p.id==='ma_library_neckarau').info.amenities.includes('2 Internet-Arbeitsplätze'));
 check('Automatische Lernplätze und WLAN Rheinau sind konkret belegt',data.items.find(p=>p.id==='ma_library_rheinau').info.amenities.includes('Lese- und Lernplätze')&&data.items.find(p=>p.id==='ma_library_rheinau').info.amenities.includes('WLAN'));
-fs.writeFileSync(path.join(__dirname,'place-info-result.json'),JSON.stringify({date:new Date().toISOString(),passed:checks.length,confirmedOpeningHours:confirmed.length,checks},null,2));console.log('Bestanden:',checks.length);
+fs.writeFileSync(path.join(output,'place-info-result.json'),JSON.stringify({date:new Date().toISOString(),passed:checks.length,confirmedOpeningHours:confirmed.length,checks},null,2));console.log('Bestanden:',checks.length);

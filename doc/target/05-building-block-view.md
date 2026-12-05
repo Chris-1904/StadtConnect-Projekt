@@ -1,0 +1,127 @@
+# 5. Bausteinsicht
+
+## 5.1 Level 1 – Whitebox Gesamtsystem
+
+```mermaid
+flowchart LR
+    U[Browser] --> F[Frontend]
+    U -->|REST / JSON über Frontend-Proxy| B[Backend]
+    B -->|SQL| P[(PostgreSQL)]
+    B -->|HTTPS ab S2| T[Kartenkachel-Dienst]
+    B -->|HTTPS ab S6| O[OSM / Overpass]
+    B -->|ab S5, optional| M[E-Mail-Dienst]
+```
+
+Das Frontend wird an den Browser ausgeliefert; der dort ausgeführte JavaScript-Code ruft ausschließlich die eigene REST API auf. Kartenkacheln werden über einen Backend-Endpunkt bezogen, nicht direkt vom Browser. Der E-Mail-Dienst ist ein vorgeschlagener Adapter für FR-21; Anbieter offen.
+
+| Baustein | Verantwortung / Schnittstelle |
+|---|---|
+| Frontend | Darstellung, Navigation, Formulare, Kartenanzeige; REST-Aufrufe; keine verbindlichen fachlichen Entscheidungen |
+| Backend | REST API, Authentifizierung, Autorisierung, Geschäftslogik, Koordination von Datenzugriffen und externen Diensten |
+| PostgreSQL | Persistenz von Konten, Treffen, Orten, Teilnahmen und späteren Erweiterungen; Transaktionen und Constraints |
+| Kartenkachel-Dienst | Kartenhintergrund ab S2; Nutzungsbedingungen und Attribution beachten; Anbieter noch zu prüfen |
+| OSM / Overpass | Ortsdatenquelle für serverseitigen periodischen Import ab S6 |
+| E-Mail-Dienst | Versand der Bestätigungslinks ab S5; konkrete Integration offen |
+
+## 5.2 Level 2 – Frontend und Backend
+
+```mermaid
+flowchart TD
+    UI[Frontend: UI / Views] --> API[Frontend: API Client]
+    MAP[Frontend: Map View] --> API
+    API --> REST[Backend: Inbound REST Adapter / Axum]
+    REST --> IN[Inbound Ports]
+    IN --> APP[Application / Use Cases]
+    APP --> DOM[Domain]
+    APP --> OUT[Outbound Ports]
+    SQL[PostgreSQL Adapter] -. implementiert .-> OUT
+    EXT[Externe Adapter] -. implementiert .-> OUT
+    SQL --> DB[(PostgreSQL)]
+    EXT --> X[Externe Dienste]
+    ROOT[Composition Root] --> REST
+    ROOT --> APP
+    ROOT --> SQL
+    ROOT --> EXT
+```
+
+Pfeile innerhalb der Anwendung zeigen Nutzungs- bzw. Abhängigkeitsbeziehungen; Adapter implementieren die vom Kern definierten Ports. Der Composition Root verdrahtet die konkreten Implementierungen. Domain und Application importieren weder Axum noch SQLx oder externe HTTP-Clients.
+
+| Baustein | Aufgabe |
+|---|---|
+| UI / Views | Treffen, Konto, Orte, später Gruppen und Nachrichten darstellen; Eingaben sammeln |
+| API Client | HTTP-Aufrufe und Bearer-Header; Fehler in UI-Zustände übersetzen |
+| Map View | Leaflet-Karte mit lokalen Bibliotheken; Kachelzugriff über Backend ab S2 |
+| REST Adapter | Routing, DTOs, Eingabeprüfung, Token-Prüfung, HTTP-Fehler, OpenAPI |
+| Inbound Ports | Aufrufverträge für die Anwendungsfälle |
+| Application | Orchestrierung der Anwendungsfälle, Autorisierung, Transaktionsgrenzen |
+| Domain | Fachmodelle und Regeln, z. B. Teilnehmerlimit und Altersgrenze |
+| Outbound Ports | Verträge für Persistenz, Token/Passwort-Dienste, Karten, Mail und Import |
+| PostgreSQL Adapter | SQLx, Migrationen, Repository- und Transaktionsimplementierung |
+| Externe Adapter | Kartenkacheln, Overpass, Mail; erst in den entsprechenden Slices |
+| Composition Root | Konfiguration, Dependency Injection, Start, Health und Metrics |
+
+### Fachliche Module
+
+| Modul | FR | Slice |
+|---|---|---|
+| Accounts | 18–21 | S1, S5 |
+| Meetings | 01–03, 07–13 | S1, S3, S4 |
+| Participation | 04–06 | S1, S3 |
+| Places | 14–17 | S1, S2, S6 |
+| Groups | 22 | S7 |
+| Reporting | 23 | S5 |
+| Messaging | 24 | S8 |
+
+### Vorgeschlagene Ziel-Ordnerstruktur (Cargo-Workspace)
+
+```text
+src/
+  frontend/
+    views/
+    api/
+    map/
+    assets/
+  backend/
+    Cargo.toml
+    core/src/{domain,application,ports}/
+    adapters/src/{http,postgres,external,crypto,jobs}/
+    adapters/migrations/
+    server/src/main.rs
+doc/current/  # OpenAPI und aktuelle Bausteinsicht
+```
+
+`core` (Paketname z. B. `stadtconnect-core`) enthält fachliche Module und Ports ohne I/O-Abhängigkeiten; `adapters` hängt von `core` ab; `server` verdrahtet beide. `UnitOfWork`, Repository-Traits, `Clock`, `PasswordHasher`, `TokenGenerator`, `Mailer`, `PlaceSource` und `TileSource` sind geplante Ports. Die Frontend-Dateien `api.js` und `session.js` werden in `api/` eingeordnet; Fachzustand liegt nicht im localStorage. Nur unkritische UI-Filter dürfen dort verbleiben. Ordner entstehen bei Bedarf pro Slice.
+
+## 5.3 REST-Schnittstelle (Zielentwurf)
+
+
+Vertrag: `doc/current/openapi.yaml` (bei Umsetzung aktuell halten) (contract-first, ADR-005). Fachliche Pfade liegen unter `/api` (die Pfade in den Issues #27–#32 sind relativ dazu). **Auth:** – = öffentlich, B = Bearer-Token nötig, B/Host = nur der Host des Treffens.
+
+| Methode und Pfad | Auth | Zweck | FR | Slice |
+|---|---|---|---|---|
+| `GET /health` | – | Bereitschaft für Compose-Healthcheck | – | S1 |
+| `POST /api/auth/register` | – | Konto anlegen, unter 18 → 400 | FR-18 | S1 |
+| `POST /api/auth/login` | – | Token ausstellen | FR-19 | S1 |
+| `POST /api/auth/logout` | B | Token widerrufen | FR-19 | S1 |
+| `POST /api/auth/email-verification` | – | Bestätigungstoken aus dem Link einlösen | FR-21 | S5 |
+| `GET /api/places?category&district` | – | Ortskatalog, gefiltert | FR-14, FR-15 | S1, S2 |
+| `GET /api/places/{id}` | – | Ortsdetails inkl. geplanter Treffen, fehlende Angaben als `null` | FR-16 | S2 |
+| `GET /api/meetups?type&category&district&date&today` | – | Kommende, nicht abgesagte Treffen einschließlich ausgebuchter Treffen | FR-01, FR-02 | S1, S4 |
+| `GET /api/meetups/{id}` | – | Treffendetails (auch Ziel des Teilen-Links) | FR-03, FR-11 | S1, S4 |
+| `POST /api/meetups` | B | Treffen anlegen, Host-Teilnahme als Vorschlag | FR-07, FR-08 | S1, S3 |
+| `PATCH /api/meetups/{id}` | B/Host | Zukünftiges Treffen bearbeiten | FR-09 | S3 |
+| `POST /api/meetups/{id}/cancellation` | B/Host | Treffen absagen | FR-10 | S3 |
+| `POST /api/meetups/{id}/participants` | B | Beitreten. S1: 409 wenn voll. Ab S3: Status `waitlisted` | FR-04, FR-06 | S1, S3 |
+| `DELETE /api/meetups/{id}/participants/me` | B | Zurückziehen, Wartelisten-Erste:r rückt nach | FR-05, FR-06 | S1, S3 |
+| `GET /api/me/meetups` | B | Eigene und beigetretene Treffen getrennt, inkl. Absagen | FR-13 | S3 |
+| `GET /api/me/profile`, `PATCH /api/me/profile` | B | Eigenes Profil inkl. Sichtbarkeit je Feld | FR-20 | S5 |
+| `GET /api/users/{id}` | – | Öffentliches Profil (nur freigegebene Felder) | FR-20 | S5 |
+| `POST /api/meetups/{id}/reports` | B | Treffen mit Begründung melden | FR-23 | S5 |
+| `GET /api/tiles/{z}/{x}/{y}` | – | Kartenkacheln über Backend | FR-15 | S2 |
+| `GET /api/meetups/{id}/calendar` | – | Kalenderdatei | FR-12 | S4 |
+| `GET /api/groups`, `POST /api/groups` | –, B | Gruppen auflisten, anlegen | FR-22 | S7 |
+| `POST /api/groups/{id}/members`, `DELETE /api/groups/{id}/members/me` | B | Gruppe beitreten, verlassen | FR-22 | S7 |
+| `GET /api/meetups/{id}/messages`, `POST /api/meetups/{id}/messages` | B (Teilnehmende) | Kurznachrichten lesen, schreiben | FR-24 | S8 |
+
+FR-17 ist ein interner Job. FR-12 wird serverseitig als Kalenderdatei bereitgestellt.
+

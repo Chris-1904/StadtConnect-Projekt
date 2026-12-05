@@ -351,3 +351,10 @@ main:focus{outline:none}
  .place-fact p,.place-hours,.place-amenities{font-size:14px}
  .place-activities>h2{font-size:19px;line-height:1.45}
 }
+
+/* Schnellfilter Zeitraum */
+.quick-filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.pill.quorum-ok{background:#e3f5e9;color:#1f6b3a}
+.place-detail-actions{flex-wrap:wrap}.place-detail-actions .place-copy-link{flex:0 0 auto}
+@media(min-width:581px){.place-detail-actions{flex-wrap:nowrap}.place-primary-action{flex:1}}
+.char-count{align-self:flex-end;font-size:11px;font-weight:600;color:var(--muted)}.char-count.near-limit{color:#ac3730}
