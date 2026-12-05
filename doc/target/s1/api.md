@@ -1,6 +1,6 @@
 # S1 · Entwurf des REST-Vertrags
 
-Dieser Vertragsentwurf beschreibt geplante Operationen und den S1-Rahmen. Für die in S1.2 umgesetzte Registrierung gilt der Ist-Vertrag. Die zugehörige [OpenAPI-Datei](openapi.yaml) verwendet einen reservierten Beispielhost. Je Paket kommen die tatsächlich umgesetzten Operationen und Vertragstests in den [Ist-Vertrag](../../current/openapi.yaml). `GET/HEAD /api/places` bleibt die kompatible Quelle für die Ortsauswahl. Alle Gastoperationen sind bis zur Betriebsfreigabe nur innerhalb des geschlossenen Stacks erreichbar. [OpenAPI 3.1.2](https://spec.openapis.org/oas/v3.1.2.html)
+Dieser Vertragsentwurf beschreibt geplante Operationen und den S1-Rahmen. Für Registrierung, Login, Restore und Logout gilt der Ist-Vertrag. Die zugehörige [OpenAPI-Datei](openapi.yaml) verwendet einen reservierten Beispielhost. Je Paket kommen die tatsächlich umgesetzten Operationen und Vertragstests in den [Ist-Vertrag](../../current/openapi.yaml). `GET/HEAD /api/places` bleibt die kompatible Quelle für die Ortsauswahl. Alle Gastoperationen sind bis zur Betriebsfreigabe nur innerhalb des geschlossenen Stacks erreichbar. [OpenAPI 3.1.2](https://spec.openapis.org/oas/v3.1.2.html)
 
 ## Konventionen
 
@@ -14,9 +14,9 @@ Dieser Vertragsentwurf beschreibt geplante Operationen und den S1-Rahmen. Für d
 | Methode und Pfad | Zugriff und Request | Erfolg | FR / Paket |
 |---|---|---|---|
 | `POST /api/auth/register` | Gast mit Origin und Intent-Header. JSON mit `displayName`, `email`, `birthDate`, `password`. | 201 · Privates Kontoergebnis. Anschließend separater Login. | FR-18 · S1.2 umgesetzt |
-| `POST /api/auth/login` | Gast mit Origin und Intent-Header. JSON mit `email`, `password`. | 200 · Private Konto- und Sitzungsdaten und Bearer im JSON. Restore-Geheimnis in `Set-Cookie`. | FR-19 · S1.3 |
-| `POST /api/auth/session/restore` | HttpOnly-Restore-Cookie, Origin und Intent-Header. Ohne Body. | 200 · Neuer Bearer mit privatem Sitzungszustand. Die Session-ID und das endgültige Sitzungsende bleiben gleich. | FR-19 · S1.3 |
-| `POST /api/auth/logout` | Bearer, Origin und Intent-Header. Ohne Body. | 204 · Diese Sitzung samt aller zugehörigen Bearer widerrufen. | FR-19 · S1.3 |
+| `POST /api/auth/login` | Gast mit Origin und Intent-Header. JSON mit `email`, `password`. | 200 · Private Konto- und Sitzungsdaten und Bearer im JSON. Restore-Geheimnis in `Set-Cookie`. | FR-19 · S1.3 umgesetzt |
+| `POST /api/auth/session/restore` | HttpOnly-Restore-Cookie, Origin und Intent-Header. Ohne Body. | 200 · Neuer Bearer mit privatem Sitzungszustand. Die Session-ID und das endgültige Sitzungsende bleiben gleich. | FR-19 · S1.3 umgesetzt |
+| `POST /api/auth/logout` | Bearer, Origin und Intent-Header. Ohne Body. | 204 · Diese Sitzung samt aller zugehörigen Bearer widerrufen. | FR-19 · S1.3 umgesetzt |
 | `GET/HEAD /api/meetups` | Gast. Optionale Filter und Pagination. | 200 · Öffentliche Liste mit `items` und `nextCursor`. Keine Treffer ergeben ein leeres Array und `nextCursor: null`. | FR-01/02 · S1.4 |
 | `GET/HEAD /api/meetups/{id}` | Gast. UUID im Pfad. | 200 · Öffentliches Treffendetail. Der Entwurf lässt ein bereits begonnenes Treffen über seine ID lesbar. | FR-03 · S1.4 |
 | `POST /api/meetups` | Bearer. JSON für ein Sport- oder Lerntreffen. Host aus der Sitzung. | 201 · Öffentliches Treffendetail, `Location: /api/meetups/{id}`. Freie Plätze entsprechen anfangs Kapazität minus eins. | FR-07/14 · S1.5 |

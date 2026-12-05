@@ -32,3 +32,13 @@ Core-Tests verwenden feste Zeitwerte und Port-Fakes. PostgreSQL-Tests verwenden 
 | S1-SEC-01/02 (Registrierung) | Router-Tests prüfen Origin, Intent, Fetch Metadata, Fehlerobjekte, Bodygrenze und Proxyvertrauen. `make compose-e2e-tests` prüft die Berliner Altersgrenze aus abweichender Browserzeitzone, die Proxy-Grenze, geteilte Quoten zweier Prozesse, Wiederanlauf, private DTOs und Telemetrie. `make integration-tests` ergänzt globale und Adressquoten, Fensterablauf, Cleanup und DB-Ausfall. |
 | S1-DB-01 / FR-14 | `make integration-tests` simuliert den originalen Phase-0-Migrationsstand, vergleicht seine Historienzeile inklusive Prüfsumme und alle 25 API-Objekte und prüft Neuinstallation, Rollen, Sperren, fehlende Grants und eine verfälschte Historie. |
 | S1-API-01 | Router-Abgleich mit der OpenAPI-Datei und isolierter Smoke-Test der implementierten Registrierung. Die geplanten Auth- und Treffensoperationen bleiben Folgepakete. |
+
+
+## S1.3-Nachweise
+
+| Fall | Gezielte Prüfung |
+|---|---|
+| S1-SES-01 | `make unit-tests` prüft normalisierte Eingabe, Dummy-Verifikation, manipulierte PHC-Parameter und gemeinsame Krypto-Slots. `make integration-tests` und `make auth-e2e-tests` verbinden Registrierung, Login, serverseitige Identität und persistierte Digests. |
+| S1-SES-02 | PostgreSQL-Integration mit injizierter Uhr prüft Bearer- und Sitzungsende bei Gleichheit, sechs gleichzeitige Einfügeentscheidungen, 32 Bearer, isolierten Widerruf und Cleanup. Compose prüft die Konkurrenz zweier Anmeldungen um den letzten Sitzungsplatz über zwei echte Prozesse. |
+| S1-SES-03 / S1-SEC-01 | Der gezielte Chromium-Test prüft beide Profile, Reload, zwei Tabs, verlorene Restore-Antwort, Cookie-Verarbeitung, echte fremde Origin und eine verspätete Logout-Antwort nach erneutem Login. Instanzwechsel und Wiederanlauf laufen gegen PostgreSQL. Die UI-Zustandsmaschine für Entwürfe und Fachaktionen folgt in S1.7. |
+| S1-SEC-02 / S1-DB-01 / S1-API-01 | Router-Abgleich, Validierung beider OpenAPI-Dokumente, verteilte Quoten und Telemetrieprüfung. PostgreSQL prüft S1.2-Bestand mit bestehendem Konto, Neuinstallation, Neustart, minimale Rechte und 25 reale Orte. |

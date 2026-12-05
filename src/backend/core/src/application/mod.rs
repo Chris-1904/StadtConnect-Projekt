@@ -25,3 +25,5 @@ impl<R: PlaceRepository> ListPlaces for ListCatalogPlaces<R> {
 mod tests;
 
 pub mod accounts;
+
+pub mod sessions;

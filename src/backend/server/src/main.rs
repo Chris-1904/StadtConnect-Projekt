@@ -6,19 +6,21 @@ use chrono::{DateTime, Utc};
 use zeroize::Zeroizing;
 
 use stadtconnect_adapters::{
-    crypto::Argon2id,
+    crypto::{Argon2id, OpaqueTokens},
     http,
-    postgres::{self, PostgresAccounts, PostgresPlaces, PostgresRateLimiter},
+    postgres::{self, PostgresAccounts, PostgresPlaces, PostgresRateLimiter, PostgresSessions},
 };
 use stadtconnect_core::{
-    application::{ListCatalogPlaces, accounts::RegisterUniversityAccount},
+    application::{
+        ListCatalogPlaces, accounts::RegisterUniversityAccount, sessions::AccountSessions,
+    },
     ports::time::Clock,
 };
 use tokio::net::TcpListener;
 use tracing::{Level, error, info};
 use tracing_subscriber::{filter::Targets, fmt::writer::MakeWriterExt, layer::SubscriberExt};
 
-use config::{Config, RegistrationConfig, invalid, required_env};
+use config::{AuthConfig, Config, invalid, required_env};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -98,7 +100,7 @@ impl Clock for SystemClock {
 
 async fn serve() -> io::Result<()> {
     let config = Config::from_env()?;
-    let registration = RegistrationConfig::from_env(config.listen_address)?;
+    let auth = AuthConfig::from_env(config.listen_address)?;
     let pool = postgres::connect_app(&config.database_url)
         .await
         .map_err(io::Error::other)?;
@@ -114,12 +116,23 @@ async fn serve() -> io::Result<()> {
     })?;
 
     let places = ListCatalogPlaces::new(PostgresPlaces::new(pool.clone()));
+    let crypto = Argon2id::new();
+    let limiter = PostgresRateLimiter::new(pool.clone(), auth.rate_key, auth.limits)
+        .with_session_limits(auth.session_limits);
     let register = RegisterUniversityAccount::new(
         PostgresAccounts::new(pool.clone()),
-        Argon2id::new(),
-        PostgresRateLimiter::new(pool.clone(), registration.rate_key, registration.limits),
+        crypto.clone(),
+        limiter.clone(),
         SystemClock,
-        registration.domains,
+        auth.domains.clone(),
+    );
+    let sessions = AccountSessions::new(
+        PostgresAccounts::new(pool.clone()),
+        PostgresSessions::new(pool.clone(), limiter.clone()),
+        crypto,
+        OpaqueTokens,
+        limiter,
+        auth.domains,
     );
     let cleanup_pool = pool.clone();
     tokio::spawn(async move {
@@ -128,18 +141,27 @@ async fn serve() -> io::Result<()> {
         loop {
             schedule.tick().await;
             if postgres::clean_expired(&cleanup_pool).await.is_err() {
-                error!("Abgelaufene Registrierungsquoten konnten nicht bereinigt werden");
+                error!("Abgelaufene Quoten konnten nicht bereinigt werden");
+            }
+            if postgres::clean_expired_sessions(&cleanup_pool)
+                .await
+                .is_err()
+            {
+                error!("Abgelaufene Sitzungsdaten konnten nicht bereinigt werden");
             }
         }
     });
-    let app = http::router_with_registration(
+    let app = http::router_with_auth(
         places,
         move || {
             let pool = pool.clone();
             async move { postgres::is_ready(&pool).await }
         },
         register,
-        registration.http,
+        sessions,
+        auth.http,
+        auth.cookies,
+        auth.host,
     );
 
     info!(%address, "StadtConnect-Server lauscht");

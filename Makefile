@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build start stop logs check format unit-tests coverage rust-tests node-tests python-tests integration-tests e2e-tests browser-tests compose-e2e-tests test
+.PHONY: help build start stop logs check format unit-tests coverage rust-tests node-tests python-tests integration-tests e2e-tests browser-tests compose-e2e-tests auth-e2e-tests test
 
 BACKEND := src/backend/Cargo.toml
 CARGO_WORKSPACE := --locked --manifest-path $(BACKEND) --workspace
@@ -53,13 +53,16 @@ coverage: ## Core-Unit-Tests messen, HTML und JSON exportieren und Mindestabdeck
 integration-tests:   ## PostgreSQL-Integration in einem temporären Compose-Projekt prüfen
 	sh scripts/test-compose.sh integration
 
-e2e-tests: browser-tests compose-e2e-tests ## Lokale Browser-Tests und Compose-Smoke-Test ausführen
+e2e-tests: browser-tests compose-e2e-tests auth-e2e-tests ## Lokale Browser-Tests und Compose-Smoke-Test ausführen
 
 browser-tests:
 	$(FRONTEND) run test:browser
 
 compose-e2e-tests:
 	sh scripts/test-compose.sh e2e
+
+auth-e2e-tests:       ## Authentifizierung über Nginx, zwei Replikate, PostgreSQL und Chromium prüfen
+	sh scripts/test-compose.sh auth
 
 test:                ## Alle lokalen Pflichtprüfungen einschließlich make check und Compose ausführen
 	$(MAKE) --keep-going check unit-tests integration-tests e2e-tests

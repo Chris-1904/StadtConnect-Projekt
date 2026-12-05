@@ -69,7 +69,9 @@ Die lokale `.env` ist von Git und vom Docker-Build ausgeschlossen. Für eine Neu
 )
 ```
 
-**Upgrade von Phase 0.** Vor dem ersten S1.2-Start den bisherigen Stack anhalten und eine Sicherung der projektspezifischen Datenbank erstellen. Compose-Projektname, Volume `postgres-data` und die bisherigen `POSTGRES_DB`-, `POSTGRES_USER`- und `POSTGRES_PASSWORD`-Werte bleiben die Zuordnung zum Bestand. Ergänze die vier neuen geheimen Werte mit jeweils `openssl rand -hex 32` direkt in der privaten Konfiguration. Der vorhandene initiale Benutzer dient als Bootstrap und muss Eigentümer und Superuser der Projekt-DB sein. Danach `make build` und `make start` ausführen. `provision` übernimmt `public`, `places` und `_sqlx_migrations`. `migrate` prüft die ursprüngliche SQLx-Prüfsumme, wendet Migrationen 2 und 3 an und ergänzt gegebenenfalls fehlende Katalog-IDs. Bei einem Fehler zeigen `docker compose ps -a` und `docker compose logs provision migrate` den betroffenen Schritt. Für die Wiederholung denselben Bestand weiterverwenden.
+**Upgrade von Phase 0.** Vor dem ersten S1.2-Start den bisherigen Stack anhalten und eine Sicherung der projektspezifischen Datenbank erstellen. Compose-Projektname, Volume `postgres-data` und die bisherigen `POSTGRES_DB`-, `POSTGRES_USER`- und `POSTGRES_PASSWORD`-Werte bleiben die Zuordnung zum Bestand. Ergänze die vier neuen geheimen Werte mit jeweils `openssl rand -hex 32` direkt in der privaten Konfiguration. Der vorhandene initiale Benutzer dient als Bootstrap und muss Eigentümer und Superuser der Projekt-DB sein. Danach `make build` und `make start` ausführen. `provision` übernimmt `public`, `places` und `_sqlx_migrations`. `migrate` prüft die ursprüngliche SQLx-Prüfsumme, wendet die ausstehenden Migrationen an und ergänzt gegebenenfalls fehlende Katalog-IDs. Bei einem Fehler zeigen `docker compose ps -a` und `docker compose logs provision migrate` den betroffenen Schritt. Für die Wiederholung denselben Bestand weiterverwenden.
+
+**Upgrade von S1.2.** Projektname, Datenbankparameter und Volume beibehalten. Nach Sicherung des Bestands `make stop`, `make build` und `make start` ausführen. SQLx wendet Migrationen 4 und 5 an und prüft die vorhandene Historie. Konten, Quoten und Katalog werden übernommen. Die App-Rolle erhält die für Anmeldung und Sitzungsverwaltung benötigten Spalten- und Tabellenrechte. [Persistenz und Rechte](doc/target/s1/persistence.md#s13-umgesetzte-rechte)
 
 | Umgebungsvariable | Standardwert | Verwendung |
 |---|---|---|
@@ -80,12 +82,19 @@ Die lokale `.env` ist von Git und vom Docker-Build ausgeschlossen. Für eine Neu
 | `STADTCONNECT_RATE_LIMIT_KEY` | Pflichtangabe | 64 Hex-Zeichen, über alle Replikate identisch. Nur das Backend erhält den HMAC-Schlüssel. Bei Änderung beginnen Quoten für neue Digests. |
 | `STADTCONNECT_PROXY_KEY` | Pflichtangabe | Anderer 64-stelliger Hex-Schlüssel für die interne Kommunikation von Nginx und Backend. |
 | `STADTCONNECT_AUTH_MODE` | `closed-development` in Compose | Einziger Modus für die Kontofunktionen. |
+| `STADTCONNECT_COOKIE_PROFILE` | `loopback-http` in Compose | Explizites lokales HTTP-Profil. Der direkte Serverstart verlangt dieses Profil bei HTTP. Für den geschlossenen HTTPS-Test `https` mit HTTPS-Origin setzen. |
 | `STADTCONNECT_FRONTEND_PORT` | `8000` | Frontend-Port an IPv4-Loopback. |
 | `STADTCONNECT_ORIGIN` | `http://127.0.0.1:<Frontend-Port>` | Exakte kanonische Loopback-Origin. Bei abweichendem Zugriff `localhost` bzw. den verwendeten Port explizit setzen. |
 | `STADTCONNECT_UNIVERSITY_DOMAINS` | `stud.th-mannheim.de,stud.hs-mannheim.de` | Kommagetrennte Freigabeliste aus diesen beiden zugelassenen Domains. |
 | `STADTCONNECT_REGISTER_CLIENTS_PER_HOUR` | `5` | Versuche je Client-IP pro festem UTC-Stundenfenster. |
 | `STADTCONNECT_REGISTER_EMAILS_PER_HOUR` | `3` | Versuche je normalisierter Adresse und UTC-Stundenfenster. |
 | `STADTCONNECT_REGISTER_GLOBAL_PER_MINUTE` | `30` | Globales Budget pro festem UTC-Minutenfenster. |
+| `STADTCONNECT_LOGIN_GLOBAL_PER_MINUTE` | `120` | Dienstbudget für Login je UTC-Minute. |
+| `STADTCONNECT_LOGIN_CLIENTS_PER_15_MINUTES` | `20` | Loginversuche je Client und 15-Minuten-Fenster. |
+| `STADTCONNECT_LOGIN_EMAILS_PER_15_MINUTES` | `10` | Loginversuche je normalisierter Adresse und 15-Minuten-Fenster. |
+| `STADTCONNECT_RESTORE_GLOBAL_PER_MINUTE` | `300` | Dienstbudget für Restore je UTC-Minute. |
+| `STADTCONNECT_RESTORE_CLIENTS_PER_MINUTE` | `60` | Restore-Versuche je Client und UTC-Minute. |
+| `STADTCONNECT_RESTORE_SESSIONS_PER_MINUTE` | `20` | Restore-Versuche mit gültigem Cookie je Sitzung und UTC-Minute. |
 | `POSTGRES_TEST_PORT` | `55433` | Loopback-Port im Test-Overlay. Die automatisierten Tests verwenden dynamische Ports. |
 | `STADTCONNECT_CARTO_BROWSER_KEY` | leer | Optionaler, für Browser bestimmter CARTO-Basemaps-Schlüssel für den Demo-Kartenhintergrund. |
 
@@ -107,9 +116,9 @@ docker compose exec -T backend wget -qO- http://127.0.0.1:8080/health
 docker compose exec -T backend wget -qO- http://127.0.0.1:8080/ready
 ```
 
-Ein frisch initialisiertes Volume enthält 25 reale Orte und eine leere `users`-Tabelle. Compose wartet auf `provision`, `migrate` und die Backend-Readiness. `/health` meldet die Liveness des HTTP-Listeners. `/ready` prüft App-Rolle, Rechte, Registrierungsschema und vollständigen Katalog. Beide Prüfpfade sind direkt im Backend-Container erreichbar. `/api/places` liefert bei fehlender Datenbankverbindung ebenfalls `503`.
+Ein frisch initialisiertes Volume enthält 25 reale Orte und eine leere `users`-Tabelle. Compose wartet auf `provision`, `migrate` und die Backend-Readiness. `/health` meldet die Liveness des HTTP-Listeners. `/ready` prüft App-Rolle, Rechte, Konto- und Sitzungsrechte sowie den vollständigen Katalog. Beide Prüfpfade sind direkt im Backend-Container erreichbar. `/api/places` liefert bei fehlender Datenbankverbindung ebenfalls `503`.
 
-### Registrierung isoliert prüfen
+### Registrierung und Anmeldung isoliert prüfen
 
 Der Registrierungsendpunkt ist für synthetische Konten im geschlossenen Entwicklungsbetrieb vorgesehen. Verwende für manuelle Testkonten einen separaten Stack mit flüchtiger Testdatenbank. Die folgende Shell startet und beendet nur diesen Stack. [API-Vertrag](doc/current/openapi.yaml)
 
@@ -119,6 +128,7 @@ Der Registrierungsendpunkt ist für synthetische Konten im geschlossenen Entwick
   export COMPOSE_PROJECT_NAME="stadtconnect-manual-$(openssl rand -hex 8)"
   export POSTGRES_USER=stadtconnect POSTGRES_DB=stadtconnect STADTCONNECT_FRONTEND_PORT=0
   export STADTCONNECT_AUTH_MODE=closed-development STADTCONNECT_ORIGIN=http://127.0.0.1:8000
+  export STADTCONNECT_COOKIE_PROFILE=loopback-http
   for variable in POSTGRES_PASSWORD STADTCONNECT_MIGRATOR_PASSWORD STADTCONNECT_APP_PASSWORD \
       STADTCONNECT_RATE_LIMIT_KEY STADTCONNECT_PROXY_KEY; do
     generated_value=$(openssl rand -hex 32)
@@ -127,19 +137,36 @@ Der Registrierungsendpunkt ist für synthetische Konten im geschlossenen Entwick
   isolated_compose() {
     docker compose --env-file /dev/null -f compose.yaml -f scripts/compose.ephemeral.yaml "$@"
   }
-  trap 'isolated_compose down --rmi local' EXIT
+  scratch=$(mktemp -d)
+  trap 'isolated_compose down --rmi local; rm -rf -- "$scratch"' EXIT
   isolated_compose up -d --wait --build
-  STADTCONNECT_ORIGIN="http://$(isolated_compose port frontend 8080)"
+  export STADTCONNECT_ORIGIN="http://$(isolated_compose port frontend 8080)"
   isolated_compose up -d --wait --no-deps backend
   curl -si "$STADTCONNECT_ORIGIN/api/auth/register" \
     -H "Origin: $STADTCONNECT_ORIGIN" -H 'X-StadtConnect-Intent: same-origin' \
     -H 'Content-Type: application/json' --data-binary @- <<'JSON'
-{"displayName":"Synthetische Testperson","email":"s12-manuell@stud.th-mannheim.de","birthDate":"2000-02-29","password":"synthetisches testpasswort"}
+{"displayName":"Synthetische Testperson","email":"s13-manuell@stud.th-mannheim.de","birthDate":"2000-02-29","password":"synthetisches testpasswort"}
 JSON
+  auth_post() {
+    curl -fsS -X POST -H "Origin: $STADTCONNECT_ORIGIN" \
+      -H 'X-StadtConnect-Intent: same-origin' "$@"
+  }
+  auth_post "$STADTCONNECT_ORIGIN/api/auth/login" \
+    -H 'Content-Type: application/json' --cookie-jar "$scratch/cookies" \
+    --output "$scratch/login.json" --data-binary @- <<'JSON'
+{"email":"S13-MANUELL@STUD.TH-MANNHEIM.DE","password":"synthetisches testpasswort"}
+JSON
+  auth_post "$STADTCONNECT_ORIGIN/api/auth/session/restore" \
+    --cookie "$scratch/cookies" --output "$scratch/restore.json"
+  python3 -c 'import json,sys; print("Authorization: Bearer " + json.load(open(sys.argv[1]))["accessToken"])' \
+    "$scratch/restore.json" | auth_post "$STADTCONNECT_ORIGIN/api/auth/logout" --header @-
+  curl -sS -o /dev/null -w 'Restore nach Logout: %{http_code}\n' -X POST \
+    -H "Origin: $STADTCONNECT_ORIGIN" -H 'X-StadtConnect-Intent: same-origin' \
+    --cookie "$scratch/cookies" "$STADTCONNECT_ORIGIN/api/auth/session/restore"
 )
 ```
 
-Die Antwort `201` enthält `id`, `displayName` und `createdAt`. Bei Wiederholung desselben POST innerhalb des laufenden Teststacks folgt `409` mit einem allgemeinen Problemobjekt. `make integration-tests` und `make compose-e2e-tests` führen die isolierten Nachweise automatisiert aus.
+Die Ablaufprobe registriert eine synthetische Person, meldet sie an, fordert einen neuen Bearer an und widerruft die Sitzung mit `204`. Der anschließende Restore ergibt `401`. Die Shell hält die Auth-Antworten und das Cookie im temporären Verzeichnis und löscht es beim Ende. `make auth-e2e-tests` verwendet zusätzlich Chromium und echtes TLS mit einem temporären Loopback-Zertifikat. [Sitzungs- und Cookie-Regeln](doc/target/s1/security.md#sitzung-bearer-und-reload)
 
 ### Request-ID, Logs und Metriken prüfen
 
@@ -179,7 +206,8 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory StadtConnect
 | `make format` | Formatiert den Rust-Workspace mit rustfmt. |
 | `make unit-tests` | Misst Core-Unit-Coverage mit 80-Prozent-Grenze und startet die regulären Cargo-, Node.js- und Python-Tests. |
 | `make coverage` | Misst gezielt die Backend-Geschäftslogik und erzeugt HTML und LLVM-JSON unter `coverage/backend-unit/`. |
-| `make integration-tests` | Prüft in flüchtigem PostgreSQL Upgrade, Neuinstallation, Rollen, Katalog, Readiness und Registrierung. |
+| `make integration-tests` | Prüft PostgreSQL-Upgrades, Neuinstallation, Rollen, Katalog, Registrierung sowie Sitzungsgrenzen, Ablauf und Widerruf in flüchtigen Datenbanken. |
+| `make auth-e2e-tests` | Prüft Login, Restore und Logout mit zwei Backends, PostgreSQL, Nginx und Chromium über Loopback-HTTP und HTTPS. |
 | `make compose-e2e-tests` | Gezielter Smoke-Test für Browser, Proxy, Registrierung über zwei Backends und DB-Wiederanlauf. |
 | `make e2e-tests` | Führt die lokalen Playwright-Tests aus und prüft Browser, Logs, Metriken und Healthchecks am Compose-Stack. |
 | `make test` | Führt `make check`, Unit-Tests einschließlich Coverage, Integrationstests sowie Browser- und Stack-Tests aus. Ein fehlgeschlagener Schritt ergibt einen von null verschiedenen Exit-Code. |

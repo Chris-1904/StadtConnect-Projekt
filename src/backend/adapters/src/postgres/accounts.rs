@@ -57,3 +57,34 @@ impl AccountRepository for PostgresAccounts {
             .map(|_| ())
     }
 }
+
+impl stadtconnect_core::ports::sessions::CredentialRepository for PostgresAccounts {
+    async fn credentials(
+        &self,
+        email: &stadtconnect_core::domain::accounts::UniversityEmail,
+    ) -> Result<Option<stadtconnect_core::ports::sessions::Credentials>, super::sessions::AuthError>
+    {
+        use stadtconnect_core::{
+            domain::accounts::{PasswordHash, UserId},
+            ports::sessions::Credentials,
+        };
+
+        let query = sqlx::query_as::<_, (uuid::Uuid, Option<String>)>(
+            "SELECT id, CASE WHEN octet_length(password_hash) <= 128 THEN password_hash END
+             FROM users WHERE email_normalized = $1",
+        )
+        .bind(email.as_str())
+        .fetch_optional(&self.pool);
+        let account = super::sessions::database_operation(async {
+            Ok(query
+                .await
+                .map_err(super::sessions::database_error)?
+                .map(|(id, hash)| Credentials {
+                    user_id: UserId::from_uuid(id),
+                    hash: PasswordHash::from_encoded(hash.unwrap_or_default()),
+                }))
+        })
+        .await?;
+        Ok(account)
+    }
+}

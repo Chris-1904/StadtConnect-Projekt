@@ -87,3 +87,120 @@ async fn argon2id_release_benchmark() {
         );
     }
 }
+
+#[tokio::test]
+async fn verifies_existing_s12_hashes_and_rejects_bad_credentials_with_bounded_phc() {
+    assert!(accepted_phc(DUMMY_PHC).is_some());
+    let verifier = Argon2id::new();
+    let stored = verifier.hash(password()).await.unwrap();
+    assert!(matches!(
+        verifier.verify(password(), Some(&stored)).await.unwrap(),
+        PasswordVerification::Valid
+    ));
+    let wrong = Password::validate(Zeroizing::new("synthetisch und falsch".into())).unwrap();
+    assert!(matches!(
+        verifier.verify(wrong, Some(&stored)).await.unwrap(),
+        PasswordVerification::Invalid
+    ));
+    assert!(matches!(
+        verifier.verify(password(), None).await.unwrap(),
+        PasswordVerification::Invalid
+    ));
+    for (from, to) in [
+        ("v=19", "v=16"),
+        ("argon2id", "argon2i"),
+        ("m=19456", "m=4294967295"),
+        ("m=19456", "m=8"),
+        ("t=2", "t=99999"),
+        ("p=1", "p=32"),
+        ("p=1", "p=1,keyid=AA"),
+        ("p=1", "keyid=AA"),
+        ("m=19456", "data=AA"),
+        ("t=2", "keyid=AA"),
+    ] {
+        let invalid = stored.as_str().replace(from, to);
+        assert!(accepted_phc(&invalid).is_none());
+        let hash = PasswordHash::from_encoded(invalid);
+        assert!(matches!(
+            verifier.verify(password(), Some(&hash)).await.unwrap(),
+            PasswordVerification::Invalid
+        ));
+    }
+    let large = PasswordHash::from_encoded("a".repeat(4096));
+    assert!(matches!(
+        verifier.verify(password(), Some(&large)).await.unwrap(),
+        PasswordVerification::Invalid
+    ));
+}
+
+#[tokio::test]
+async fn rehashes_a_valid_noncanonical_parameter_order_with_a_fresh_salt() {
+    let verifier = Argon2id::new();
+    let stored = verifier.hash(password()).await.unwrap();
+    let reordered =
+        PasswordHash::from_encoded(stored.as_str().replace(PHC_PARAMS, "p=1,t=2,m=19456"));
+    let PasswordVerification::Rehashed(replacement) =
+        verifier.verify(password(), Some(&reordered)).await.unwrap()
+    else {
+        panic!("verifizierter Hash mit nicht kanonischer Parameterreihenfolge");
+    };
+    assert_ne!(stored.as_str(), replacement.as_str());
+    assert!(matches!(
+        verifier
+            .verify(password(), Some(&replacement))
+            .await
+            .unwrap(),
+        PasswordVerification::Valid
+    ));
+}
+
+#[tokio::test]
+async fn hash_and_verify_share_slots_and_cancellation_does_not_release_a_running_slot() {
+    let hasher = Argon2id::new();
+    let (release, blocker) = std::sync::mpsc::channel::<()>();
+    let (entered, started) = tokio::sync::oneshot::channel();
+    let other = hasher.clone();
+    let pending = tokio::spawn(async move {
+        other
+            .blocking(move || {
+                entered.send(()).unwrap();
+                blocker.recv().unwrap();
+                Ok(())
+            })
+            .await
+    });
+    started.await.unwrap();
+    let permit = hasher.jobs.try_acquire().unwrap();
+    pending.abort();
+    assert!(pending.await.unwrap_err().is_cancelled());
+    assert_eq!(
+        hasher.verify(password(), None).await.err(),
+        Some(HashError::Busy)
+    );
+    assert_eq!(hasher.hash(password()).await.err(), Some(HashError::Busy));
+    release.send(()).unwrap();
+    drop(permit);
+    assert!(matches!(
+        hasher.verify(password(), None).await.unwrap(),
+        PasswordVerification::Invalid
+    ));
+}
+
+#[test]
+fn opaque_tokens_are_independent_and_only_canonical_base64url_is_accepted() {
+    use stadtconnect_core::ports::sessions::SessionTokens;
+    let (first, digest) = OpaqueTokens.generate().unwrap();
+    let (second, other_digest) = OpaqueTokens.generate().unwrap();
+    assert_eq!(first.len(), 43);
+    assert_ne!(*first, *second);
+    assert_ne!(digest, other_digest);
+    assert_eq!(OpaqueTokens.digest(&first), Some(digest));
+    for malformed in [
+        String::new(),
+        format!("{}=", *first),
+        format!("{}B", "A".repeat(42)),
+        "/".repeat(43),
+    ] {
+        assert!(OpaqueTokens.digest(&malformed).is_none());
+    }
+}

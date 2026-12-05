@@ -119,7 +119,10 @@ async fn postgres_migration_seed_and_places_api() {
             .fetch_all(&admin)
             .await
             .unwrap();
-    assert_eq!(migrations, [(1, true), (2, true), (3, true)]);
+    assert_eq!(
+        migrations,
+        [(1, true), (2, true), (3, true), (4, true), (5, true)]
+    );
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT tablename::text FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
     )
@@ -128,8 +131,20 @@ async fn postgres_migration_seed_and_places_api() {
     .unwrap();
     assert_eq!(
         tables,
-        ["_sqlx_migrations", "places", "rate_limit_buckets", "users"]
+        [
+            "_sqlx_migrations",
+            "places",
+            "rate_limit_buckets",
+            "session_access_tokens",
+            "sessions",
+            "users"
+        ]
     );
+    let isolation: String = sqlx::query_scalar("SHOW transaction_isolation")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(isolation, "read committed");
     assert_privileges(&url, &pool, &migrator_url, &admin).await;
 
     let counts: Vec<(String, i64)> =
@@ -188,6 +203,9 @@ async fn postgres_migration_seed_and_places_api() {
 
     assert_registration(&admin, &app_url).await;
     assert_fresh_database(&url, &admin, &migrator_password, &app_password).await;
+    assert_auth_limit_boundaries(&pool).await;
+    sessions::tests::assert_sessions(&admin, &app_url).await;
+    assert_s12_upgrade(&url, &admin, &migrator_password, &app_password).await;
 
     assert_eq!(readiness_status(&app).await, StatusCode::OK);
     pool.close().await;
@@ -257,7 +275,13 @@ async fn assert_privileges(admin_url: &str, app: &PgPool, migrator_url: &str, ad
         "TRUNCATE users",
         "SELECT * FROM _sqlx_migrations",
         "SELECT * FROM users",
-        "UPDATE users SET password_hash = 'synthetic' WHERE false",
+        "SELECT birth_date FROM users",
+        "SELECT created_at FROM users",
+        "UPDATE users SET email_normalized = 'synthetic' WHERE false",
+        "UPDATE sessions SET created_at = now() WHERE false",
+        "UPDATE sessions SET restore_token_hash = ''::bytea WHERE false",
+        "UPDATE session_access_tokens SET expires_at = now() WHERE false",
+        "TRUNCATE sessions, session_access_tokens",
         "DELETE FROM users WHERE false",
         "UPDATE places SET name = 'synthetic' WHERE false",
         "INSERT INTO places (id) SELECT 'synthetic' WHERE false",
@@ -305,7 +329,7 @@ async fn assert_privileges(admin_url: &str, app: &PgPool, migrator_url: &str, ad
     .fetch_all(admin)
     .await
     .unwrap();
-    assert_eq!(owners, ["stadtconnect_owner"; 4]);
+    assert_eq!(owners, ["stadtconnect_owner"; 6]);
     let migrator = admin_pool(migrator_url).await;
     assert!(
         sqlx::query("SELECT * FROM _sqlx_migrations")
@@ -369,6 +393,112 @@ async fn readiness_status(app: &Router) -> StatusCode {
         .await
         .unwrap()
         .status()
+}
+
+async fn assert_auth_limit_boundaries(pool: &PgPool) {
+    use chrono::TimeDelta;
+    let start: DateTime<Utc> = "2026-03-29T00:45:00Z".parse().unwrap();
+    for (scope, seconds) in [("login-email", 900), ("restore-session", 60)] {
+        let reserve = |at: DateTime<Utc>| {
+            sqlx::query_scalar::<_, i64>(include_str!("reserve_rate_limit.sql"))
+                .bind(scope)
+                .bind([0x5d_u8; 32].as_slice())
+                .bind(seconds as f64)
+                .bind(1)
+                .bind(at)
+                .fetch_one(pool)
+        };
+        let end = start + TimeDelta::seconds(seconds);
+        assert_eq!(reserve(start).await.unwrap(), 0);
+        assert_eq!(reserve(start).await.unwrap(), seconds);
+        assert_eq!(reserve(end - TimeDelta::microseconds(1)).await.unwrap(), 1);
+        assert_eq!(reserve(end).await.unwrap(), 0);
+    }
+}
+
+async fn assert_s12_upgrade(
+    url: &str,
+    admin: &PgPool,
+    migrator_password: &str,
+    app_password: &str,
+) {
+    use stadtconnect_core::{domain::accounts::Password, ports::accounts::PasswordHasher};
+    use zeroize::Zeroizing;
+    sqlx::query("CREATE DATABASE s13_upgrade_test")
+        .execute(admin)
+        .await
+        .unwrap();
+    let (prefix, _) = url.rsplit_once('/').unwrap();
+    let url = format!("{prefix}/s13_upgrade_test?sslmode=disable");
+    provision(&url, migrator_password, app_password)
+        .await
+        .unwrap();
+    let legacy = Migrator {
+        migrations: Cow::Borrowed(&MIGRATOR.migrations[..3]),
+        ..Migrator::DEFAULT
+    };
+    let migrator_url = role_url(&url, "stadtconnect_migrator", migrator_password);
+    let mut migration = sqlx::PgConnection::connect_with(&options(&migrator_url).unwrap())
+        .await
+        .unwrap();
+    sqlx::query("SET ROLE stadtconnect_owner")
+        .execute(&mut migration)
+        .await
+        .unwrap();
+    legacy.run_direct(&mut migration).await.unwrap();
+    init::seed_places(&mut migration, CATALOG).await.unwrap();
+    let old = admin_pool(&url).await;
+    let history = || {
+        sqlx::query_scalar::<_, Value>(
+            "SELECT to_jsonb(m) FROM _sqlx_migrations m WHERE version <= 3 ORDER BY version",
+        )
+        .fetch_all(&old)
+    };
+    let before = history().await.unwrap();
+    let password = "synthetic before migration";
+    let phc = Argon2id::new()
+        .hash(Password::validate(Zeroizing::new(password.into())).unwrap())
+        .await
+        .unwrap();
+    let user = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO users VALUES ($1, 'S1.2 Probe', 'upgrade@stud.hs-mannheim.de', DATE '2000-02-29', $2, now())")
+        .bind(user).bind(phc.as_str()).execute(&old).await.unwrap();
+    assert_eq!(migrate(&migrator_url).await.unwrap(), 0);
+    assert_eq!(history().await.unwrap(), before);
+    let pool = connect_app(&role_url(&url, "stadtconnect_app", app_password))
+        .await
+        .unwrap();
+    assert!(is_ready(&pool).await);
+    sessions::tests::assert_upgraded_account_login(pool.clone(), Some(user), password).await;
+    sqlx::query("UPDATE users SET password_hash = replace(password_hash, 'm=19456,t=2,p=1', 'p=1,t=2,m=19456') WHERE id = $1")
+        .bind(user).execute(&old).await.unwrap();
+    sessions::tests::assert_upgraded_account_login(pool.clone(), Some(user), password).await;
+    let replacement: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+        .bind(user)
+        .fetch_one(&old)
+        .await
+        .unwrap();
+    assert!(replacement.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
+    assert!(replacement != phc.as_str());
+    for malformed in [
+        replacement.replace("p=1", "keyid=AA"),
+        replacement.replace("m=19456", "m=4294967295"),
+        "x".repeat(4096),
+    ] {
+        sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
+            .bind(malformed)
+            .bind(user)
+            .execute(&old)
+            .await
+            .unwrap();
+        sessions::tests::assert_upgraded_account_login(pool.clone(), None, password).await;
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id = $1")
+        .bind(user)
+        .fetch_one(&old)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
 }
 
 fn assert_place_contract(places: &[Value]) {

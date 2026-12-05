@@ -224,6 +224,8 @@ paths:
               $ref: '#/components/headers/RequestId'
             Cache-Control:
               $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
           content:
             application/json:
               schema:
@@ -244,7 +246,145 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/login:
+    post:
+      operationId: login
+      summary: Sitzung beginnen
+      description: Host und Origin müssen zur konfigurierten Loopback-Origin passen. Keine Query-Parameter.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Intent'
+        - $ref: '#/components/parameters/FetchSite'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+      responses:
+        '200':
+          description: Sitzung und Bearer ausgegeben
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+            Set-Cookie:
+              $ref: '#/components/headers/RestoreSetCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '409':
+          $ref: '#/components/responses/SessionLimit'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/session/restore:
+    post:
+      operationId: restoreSession
+      summary: Bearer aus bestehender Sitzung ausgeben
+      description: Leerer Body und keine Query-Parameter. Host und Origin müssen zur konfigurierten Loopback-Origin passen. Der Ablauf bleibt unverändert. Die Antwort setzt kein Cookie.
+      security:
+        - RestoreCookie: []
+        - DevRestoreCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Intent'
+        - $ref: '#/components/parameters/FetchSite'
+      responses:
+        '200':
+          description: Neuer Bearer für die bestehende Sitzung
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/SessionNotRestorable'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RestoreRateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/logout:
+    post:
+      operationId: logout
+      summary: Aktuelle Sitzung widerrufen
+      description: Leerer Body und keine Query-Parameter. Host und Origin müssen zur konfigurierten Loopback-Origin passen. Nach Ablauf oder Widerruf liefert die Operation 401. Die Antwort setzt kein Cookie.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Intent'
+        - $ref: '#/components/parameters/FetchSite'
+      responses:
+        '204':
+          description: Aktuelle Sitzung widerrufen
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+    RestoreCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-stadtconnect_restore
+      description: Wiederherstellungsgeheimnis für HTTPS. Ausschließlich am Restore-Endpunkt akzeptiert.
+    DevRestoreCookie:
+      type: apiKey
+      in: cookie
+      name: stadtconnect_dev_restore
+      description: Separater Cookie-Name ausschließlich für den expliziten lokalen HTTP-Loopback-Modus.
   parameters:
     Origin:
       name: Origin
@@ -276,6 +416,23 @@ components:
       required: true
       schema: {type: integer, minimum: 1}
       description: Ganze Sekunden bis zum maßgeblichen Fensterende.
+    CredentialsChallenge:
+      required: true
+      schema: {const: 'StadtConnect-Credentials realm="stadtconnect"'}
+    RestoreChallenge:
+      required: true
+      schema: {const: 'StadtConnect-Session realm="stadtconnect"'}
+    BearerChallenge:
+      required: true
+      schema:
+        enum: ['Bearer realm="stadtconnect"', 'Bearer realm="stadtconnect", error="invalid_token"']
+    RestoreSetCookie:
+      required: true
+      description: Hostgebundener HttpOnly-Cookie mit Path=/, SameSite=Strict und Max-Age=86400, ohne Domain. HTTPS verwendet __Host-stadtconnect_restore mit Secure. Das explizite HTTP-Loopback-Profil verwendet stadtconnect_dev_restore.
+      schema: {type: string}
+    NoReferrer:
+      required: true
+      schema: {const: no-referrer}
   schemas:
     Uuid:
       type: string
@@ -320,6 +477,31 @@ components:
         email: {$ref: '#/components/schemas/Email'}
         birthDate: {$ref: '#/components/schemas/CalendarDate'}
         password: {$ref: '#/components/schemas/Password'}
+      additionalProperties: false
+    Account:
+      type: object
+      required: [id, displayName]
+      properties:
+        id: {$ref: '#/components/schemas/Uuid'}
+        displayName: {$ref: '#/components/schemas/DisplayName'}
+      additionalProperties: false
+    Login:
+      type: object
+      required: [email, password]
+      properties:
+        email: {$ref: '#/components/schemas/Email'}
+        password: {$ref: '#/components/schemas/Password'}
+      additionalProperties: false
+    SessionResponse:
+      type: object
+      required: [account, sessionId, tokenType, accessToken, accessTokenExpiresAt, sessionExpiresAt]
+      properties:
+        account: {$ref: '#/components/schemas/Account'}
+        sessionId: {$ref: '#/components/schemas/Uuid'}
+        tokenType: {const: Bearer}
+        accessToken: {type: string, pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'}
+        accessTokenExpiresAt: {$ref: '#/components/schemas/UtcInstant'}
+        sessionExpiresAt: {$ref: '#/components/schemas/UtcInstant'}
       additionalProperties: false
     FieldError:
       type: object
@@ -454,6 +636,8 @@ components:
           $ref: '#/components/headers/RequestId'
         Cache-Control:
           $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
       content:
         application/problem+json:
           schema:
@@ -472,6 +656,8 @@ components:
           $ref: '#/components/headers/RequestId'
         Cache-Control:
           $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
       content:
         application/problem+json:
           schema:
@@ -489,6 +675,8 @@ components:
           $ref: '#/components/headers/RequestId'
         Cache-Control:
           $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
       content:
         application/problem+json:
           schema:
@@ -506,6 +694,8 @@ components:
           $ref: '#/components/headers/RequestId'
         Cache-Control:
           $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
       content:
         application/problem+json:
           schema:
@@ -523,6 +713,8 @@ components:
           $ref: '#/components/headers/RequestId'
         Cache-Control:
           $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
       content:
         application/problem+json:
           schema:
@@ -540,6 +732,8 @@ components:
           $ref: '#/components/headers/RequestId'
         Cache-Control:
           $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
       content:
@@ -559,6 +753,8 @@ components:
           $ref: '#/components/headers/RequestId'
         Cache-Control:
           $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
       content:
         application/problem+json:
           schema:
@@ -576,6 +772,8 @@ components:
           $ref: '#/components/headers/RequestId'
         Cache-Control:
           $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
       content:
         application/problem+json:
           schema:
@@ -586,3 +784,108 @@ components:
               code:
                 enum:
                   - SERVICE_UNAVAILABLE
+    InvalidCredentials:
+      description: Ungültige Zugangsdaten
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+        WWW-Authenticate:
+          $ref: '#/components/headers/CredentialsChallenge'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 401
+              code:
+                enum:
+                  - AUTH_INVALID_CREDENTIALS
+    SessionNotRestorable:
+      description: Sitzung kann nicht wiederhergestellt werden
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+        WWW-Authenticate:
+          $ref: '#/components/headers/RestoreChallenge'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 401
+              code:
+                enum:
+                  - SESSION_NOT_RESTORABLE
+    BearerUnauthorized:
+      description: Bearer fehlt oder ist ungültig
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+        WWW-Authenticate:
+          $ref: '#/components/headers/BearerChallenge'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 401
+              code:
+                enum:
+                  - AUTH_REQUIRED
+                  - AUTH_INVALID_TOKEN
+    SessionLimit:
+      description: Sitzungsgrenze erreicht
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 409
+              code:
+                enum:
+                  - SESSION_LIMIT_REACHED
+    RestoreRateLimited:
+      description: Anfrage- oder Bearer-Limit erreicht
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 429
+              code:
+                enum:
+                  - RATE_LIMITED
+                  - ACCESS_TOKEN_LIMIT_REACHED

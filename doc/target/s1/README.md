@@ -59,7 +59,7 @@ FR-21 bleibt als funktionale Anforderung in S5. Die in Phase 0.7 und im Slice-Pl
 | Vorschlag oder offene Entscheidung | Entscheidung spätestens |
 |---|---|
 | Kontodatenaufbewahrung und Umgang mit Account-Enumeration im öffentlichen Betrieb | Vor Freigabe mit S5. Im geschlossenen S1.2-Betrieb liefern Dubletten `409 EMAIL_ALREADY_REGISTERED` mit allgemeiner Meldung und ohne Kontodaten. |
-| Bearer-Laufzeit, Cookie- und CSRF-Mechanik, Ablehnung der sechsten Anmeldung, Quoten und Datenbankrollen | Rollen in S1.2 umgesetzt. Sitzungsdetails in S1.3. |
+| Bearer-Laufzeit, Cookie- und CSRF-Mechanik, Ablehnung der sechsten Anmeldung, Quoten und Datenbankrollen | Rollen in S1.2 und S1.3 erweitert. 24 Stunden Sitzung, zehn Minuten Bearer, fünf Sitzungen je Konto und maximal 32 aktive Bearer je Sitzung sind in S1.3 umgesetzt. |
 | Sichtbarkeit begonnener Treffen per ID, Zusammenwirken von Datum und Heute, Paging, Kategoriewerte und Trefffelder | S1.4. |
 | Statuscodes bei Wiederholungen und privater Lesepfad für die eigene Teilnahme | S1.6. |
 | Technische Integration der bestehenden Zusatzfilter und Demo-Ansichten, CSP für den Kartenbestand und IANA-Zeitbibliothek im Browser | S1.7. |

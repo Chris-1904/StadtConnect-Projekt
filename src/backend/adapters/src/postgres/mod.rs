@@ -19,9 +19,11 @@ use stadtconnect_core::{
 mod accounts;
 mod init;
 mod rate_limits;
+mod sessions;
 pub use accounts::PostgresAccounts;
 pub use init::{migrate, provision};
-pub use rate_limits::{PostgresRateLimiter, RegistrationLimits, clean_expired};
+pub use rate_limits::{PostgresRateLimiter, RegistrationLimits, SessionLimits, clean_expired};
+pub use sessions::{PostgresSessions, clean_expired_sessions};
 
 const CATALOG: &str = include_str!("../../../../../StadtConnect/data/catalog.json");
 const SEED: &str = include_str!("seed_places.sql");
@@ -57,6 +59,7 @@ pub async fn connect_app(database_url: &str) -> Result<PgPool, InitError> {
                 connection
                     .execute(
                         "SET search_path = public, pg_temp;
+                                SET default_transaction_isolation = 'read committed';
                                 SET lock_timeout = '1s';
                                 SET statement_timeout = '2s';",
                     )

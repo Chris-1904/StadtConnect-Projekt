@@ -5,7 +5,10 @@ use std::{
     num::NonZeroU16,
 };
 
-use stadtconnect_adapters::{http::RegistrationHttpConfig, postgres::RegistrationLimits};
+use stadtconnect_adapters::{
+    http::{CookieProfile, RegistrationHttpConfig},
+    postgres::{RegistrationLimits, SessionLimits},
+};
 use stadtconnect_core::domain::accounts::{UNIVERSITY_DOMAINS, UniversityDomains};
 use url::{Host, Url};
 use zeroize::Zeroizing;
@@ -66,14 +69,17 @@ impl Config {
     }
 }
 
-pub(crate) struct RegistrationConfig {
+pub(crate) struct AuthConfig {
     pub(crate) http: RegistrationHttpConfig,
     pub(crate) domains: UniversityDomains,
     pub(crate) rate_key: [u8; 32],
     pub(crate) limits: RegistrationLimits,
+    pub(crate) session_limits: SessionLimits,
+    pub(crate) cookies: CookieProfile,
+    pub(crate) host: String,
 }
 
-impl RegistrationConfig {
+impl AuthConfig {
     pub(crate) fn from_env(listen_address: SocketAddr) -> io::Result<Self> {
         if read_env("STADTCONNECT_AUTH_MODE")?.as_deref() != Some("closed-development") {
             return Err(invalid(
@@ -82,6 +88,10 @@ impl RegistrationConfig {
         }
         let origin = required_env("STADTCONNECT_ORIGIN")?;
         validate_origin(&origin)?;
+        let (scheme, host) = origin.split_once("://").expect("validierte Origin");
+        let profile = read_env("STADTCONNECT_COOKIE_PROFILE")?;
+        let cookies = cookie_profile(scheme, profile.as_deref())?;
+        let host = host.to_owned();
         let domains = read_env("STADTCONNECT_UNIVERSITY_DOMAINS")?
             .unwrap_or_else(|| UNIVERSITY_DOMAINS.join(","));
         let domains = UniversityDomains::parse(&domains).ok_or_else(|| {
@@ -106,6 +116,9 @@ impl RegistrationConfig {
             http: RegistrationHttpConfig::new(origin, proxy_key),
             domains,
             rate_key,
+            cookies,
+            host,
+            session_limits: session_limits()?,
             limits: RegistrationLimits {
                 clients_per_hour: limit("STADTCONNECT_REGISTER_CLIENTS_PER_HOUR", 5)?,
                 emails_per_hour: limit("STADTCONNECT_REGISTER_EMAILS_PER_HOUR", 3)?,
@@ -113,6 +126,46 @@ impl RegistrationConfig {
             },
         })
     }
+}
+
+fn cookie_profile(scheme: &str, profile: Option<&str>) -> io::Result<CookieProfile> {
+    match (scheme, profile) {
+        ("http", Some("loopback-http")) => Ok(CookieProfile::LoopbackHttp),
+        ("https", None | Some("https")) => Ok(CookieProfile::Https),
+        _ => Err(invalid(
+            "STADTCONNECT_COOKIE_PROFILE und STADTCONNECT_ORIGIN passen nicht zusammen",
+        )),
+    }
+}
+
+fn session_limits() -> io::Result<SessionLimits> {
+    let defaults = SessionLimits::default();
+    Ok(SessionLimits {
+        login_global_per_minute: limit(
+            "STADTCONNECT_LOGIN_GLOBAL_PER_MINUTE",
+            defaults.login_global_per_minute,
+        )?,
+        login_clients_per_15_minutes: limit(
+            "STADTCONNECT_LOGIN_CLIENTS_PER_15_MINUTES",
+            defaults.login_clients_per_15_minutes,
+        )?,
+        login_emails_per_15_minutes: limit(
+            "STADTCONNECT_LOGIN_EMAILS_PER_15_MINUTES",
+            defaults.login_emails_per_15_minutes,
+        )?,
+        restore_global_per_minute: limit(
+            "STADTCONNECT_RESTORE_GLOBAL_PER_MINUTE",
+            defaults.restore_global_per_minute,
+        )?,
+        restore_clients_per_minute: limit(
+            "STADTCONNECT_RESTORE_CLIENTS_PER_MINUTE",
+            defaults.restore_clients_per_minute,
+        )?,
+        restore_sessions_per_minute: limit(
+            "STADTCONNECT_RESTORE_SESSIONS_PER_MINUTE",
+            defaults.restore_sessions_per_minute,
+        )?,
+    })
 }
 
 fn validate_origin(origin: &str) -> io::Result<()> {
@@ -257,6 +310,30 @@ mod tests {
             assert!(error.to_string().contains("STADTCONNECT_ORIGIN"));
             assert!(!error.to_string().contains(origin));
         }
+    }
+
+    #[test]
+    fn only_allows_the_explicit_http_profile_on_a_validated_loopback_origin() {
+        assert!(matches!(
+            cookie_profile("http", Some("loopback-http")),
+            Ok(CookieProfile::LoopbackHttp)
+        ));
+        assert!(matches!(
+            cookie_profile("https", None),
+            Ok(CookieProfile::Https)
+        ));
+        assert!(matches!(
+            cookie_profile("https", Some("https")),
+            Ok(CookieProfile::Https)
+        ));
+        for (scheme, profile) in [
+            ("http", None),
+            ("http", Some("https")),
+            ("https", Some("loopback-http")),
+        ] {
+            assert!(cookie_profile(scheme, profile).is_err());
+        }
+        assert!(validate_origin("https://public.invalid").is_err());
     }
 
     #[test]

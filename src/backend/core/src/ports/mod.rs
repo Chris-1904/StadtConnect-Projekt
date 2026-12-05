@@ -22,3 +22,5 @@ pub trait PlaceRepository: Send + Sync {
 
 pub mod accounts;
 pub mod time;
+
+pub mod sessions;

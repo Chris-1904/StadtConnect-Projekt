@@ -13,6 +13,7 @@ fn start_server(database_url: Option<&str>) -> Output {
         .env_remove("STADTCONNECT_PORT")
         .env_remove("STADTCONNECT_PROXY_KEY")
         .env("STADTCONNECT_AUTH_MODE", "closed-development")
+        .env("STADTCONNECT_COOKIE_PROFILE", "loopback-http")
         .env("STADTCONNECT_RATE_LIMIT_KEY", "00".repeat(32))
         .env("STADTCONNECT_ORIGIN", "http://127.0.0.1:8000");
     if let Some(url) = database_url {

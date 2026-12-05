@@ -1,6 +1,6 @@
 # Aktuelle Architektur von StadtConnect Mannheim
 
-Der beschriebene Stand umfasst die Foundation und die Registrierung aus S1.2. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
+Der beschriebene Stand umfasst die Foundation, die Registrierung aus S1.2 und den Authentifizierungspfad aus S1.3. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
 
 ## Ebene 1 – Systembausteine
 
@@ -16,7 +16,7 @@ flowchart LR
     Browser -. manueller Demo-Abruf .-> Overpass[Overpass]
 ```
 
-Docker Compose startet Nginx, Rust-Backend und PostgreSQL. Die einmaligen Dienste `provision` und `migrate` bereiten die Datenbank vor. Nginx stellt die REST API und den Browser-Prototyp unter derselben Origin bereit. Der Prototyp unter `StadtConnect/` nutzt seine lokalen Daten und Demo-Funktionen. CARTO verwendet bei Bedarf einen separat konfigurierten Browser-Schlüssel aus dem Laufzeit-Asset `/map-config.js`. Das Rust-Backend stellt den Katalog für FR-14 und die Registrierungs-API für FR-18 im geschlossenen Betrieb bereit. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
+Docker Compose startet Nginx, Rust-Backend und PostgreSQL. Die einmaligen Dienste `provision` und `migrate` bereiten die Datenbank vor. Nginx stellt die REST API und den Browser-Prototyp unter derselben Origin bereit. Der Prototyp unter `StadtConnect/` nutzt seine lokalen Daten und Demo-Funktionen. CARTO verwendet bei Bedarf einen separat konfigurierten Browser-Schlüssel aus dem Laufzeit-Asset `/map-config.js`. Das Rust-Backend stellt den Katalog für FR-14 und die Registrierungs-API für FR-18 und die Sitzungs-API für FR-19 im geschlossenen Betrieb bereit. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
 
 ## Ebene 2 – Frontend- und Backend-Bausteine
 
@@ -33,7 +33,7 @@ flowchart LR
     Server --> Application[core::application]
     Server --> Crypto[adapters::crypto / Argon2id]
     Server --> Postgres[adapters::postgres]
-    HTTP --> In[core::ports / ListPlaces und RegisterAccount]
+    HTTP --> In[core::ports / Katalog, Registrierung und Sitzungen]
     Postgres -->|implementiert| Out[core::ports / ausgehende Ports]
     Crypto -->|implementiert| Out
     Application -. implementiert .-> In
@@ -49,11 +49,11 @@ flowchart LR
 |---|---|
 | `server` | Liest die Umgebung und verdrahtet Adapter und Anwendungsfälle. Das Binary hat getrennte Modi für HTTP-Betrieb, Provisioning und Migration. |
 | `adapters::http` | Setzt den REST-Vertrag mit Axum um, bildet Fachobjekte auf JSON-Antworten ab und übersetzt Fehler in HTTP-Statuscodes. Stellt Liveness, Readiness und Metriken bereit. Die Middleware vergibt Request-IDs und erfasst HTTP-Ereignisse. |
-| `core::ports` | Verträge für Katalog, Registrierung, Konto-Repository, Hashing, Ratenlimit und Uhr. |
-| `core::application` | `ListCatalogPlaces` liest den Katalog. `RegisterUniversityAccount` koordiniert Quoten, Fachregeln, Hashing und Kontoeinfügung. |
+| `core::ports` | Verträge für Katalog, Registrierung, Zugangsdaten, Sitzungen, Bearer-Identität, Kryptografie, Quoten und Uhr. |
+| `core::application` | `ListCatalogPlaces` liest den Katalog. `RegisterUniversityAccount` koordiniert Quoten, Fachregeln, Hashing und Kontoeinfügung. `AccountSessions` prüft die Zugangsdaten, verwaltet Sitzungen und liefert eine geprüfte Identität. |
 | `core::domain` | Modelliert Ortsidentität, Lage, Kategorien und Herkunft mit `Place` und `PlaceSource`. Quellenabhängige Geometrien und Detailfelder behalten ihre JSON-Struktur. Die Regel für die Erstbefüllung verlangt 25 reale Orte mit eindeutigen IDs. Konten verwenden validierte Mailbox, Anzeigename, Geburtsdatum und Passwortlänge. |
-| `adapters::postgres` | SQLx-Pool, kontrollierte Initialisierung, Katalog-Leseadapter, Kontoeinfügung und persistente Quoten. |
-| `adapters::crypto` | Argon2id mit zufälligen Salts auf höchstens zwei gleichzeitigen Blocking-Jobs pro Instanz. |
+| `adapters::postgres` | SQLx-Pool, kontrollierte Initialisierung, Katalog-Leseadapter, Konten, Sitzungs- und Bearer-Digests, transaktionale Sperren und persistente Quoten. |
+| `adapters::crypto` | Argon2id mit zufälligen Salts und gemeinsamer Begrenzung auf zwei Blocking-Jobs pro Instanz. `OpaqueTokens` erzeugt und prüft SHA-256-Digests kanonischer Base64url-Geheimnisse. |
 
 Crate-Abhängigkeiten führen von `server` zu `adapters` und `core` sowie von `adapters` zu `core`. Der Core verwendet Chrono und Chrono-TZ für Europe/Berlin sowie Serde JSON für Ortsdaten. Axum und SQLx liegen im Adapter-Crate. [arc42-Bausteinsicht](../target/05-building-block-view.md)
 
@@ -62,6 +62,9 @@ Crate-Abhängigkeiten führen von `server` zu `adapters` und `core` sowie von `a
 | Axum-Pfad | Methoden | Status laut Router und OpenAPI | Zugriff im lokalen Stack |
 |---|---|---|---|
 | `/api/auth/register` | POST | `201`, `400`, `403`, `409`, `413`, `415`, `429`, `500`, `503` | Über Nginx an Loopback, mit exakt konfigurierter Origin und Intent-Header. |
+| `/api/auth/login` | POST | `200`, `400`, `401`, `403`, `409`, `413`, `415`, `429`, `500`, `503` | Origin, Host und Intent. JSON-Zugangsdaten. |
+| `/api/auth/session/restore` | POST | `200`, `400`, `401`, `403`, `413`, `429`, `500`, `503` | Origin, Host und Intent. Profilgebundenes Restore-Cookie und leerer Body. |
+| `/api/auth/logout` | POST | `204`, `400`, `401`, `403`, `413`, `500`, `503` | Origin, Host und Intent. Bearer und leerer Body. |
 | `/api/places` | GET, HEAD | `200`, `500`, `503` | Über Nginx und direkt im Backend-Netz. |
 | `/health` | GET, HEAD | `200` | Direkt im Backend-Netz. |
 | `/ready` | GET, HEAD | `200`, `503` | Direkt im Backend-Netz. |
@@ -73,13 +76,21 @@ Axum übernimmt `HEAD` aus den registrierten `GET`-Routen und entfernt den Antwo
 
 1. `provision` nutzt den Bootstrap-Datenbankbesitzer. In einer Transaktion werden Owner-, Migrations- und App-Rolle eingerichtet, öffentliche Schema- und Datenbankrechte entzogen und vorhandene Foundation-Objekte übertragen. Das Provisioning und der Migrationsdienst koordinieren sich über dieselbe datenbankweite Advisory-Sperre.
 2. `migrate` verbindet sich mit `stadtconnect_migrator` und setzt `SET ROLE stadtconnect_owner`. SQLx prüft Historie und Checksummen und führt neue Migrationen aus. Danach werden die expliziten Objekt-Grants und der Katalogimport gemeinsam committed. Der Seed nutzt die 25 realen Einträge aus `StadtConnect/data/catalog.json` und ergänzt fehlende IDs atomar. Vorhandene Ortswerte und die erste Historienzeile bleiben erhalten.
-3. Der Backend-Dienst verbindet sich als `stadtconnect_app` und öffnet den Listener, sobald der Readiness-Check erfolgreich ist. Der SQLx-Pool verwendet bis zu fünf Verbindungen, drei Sekunden Gesamtzeit für die Probe, zwei Sekunden Statement- und eine Sekunde Lock-Timeout. Readiness prüft Rechte, Rollenattribute, Konto-Constraint und die 25 Katalogzeilen. Liveness prüft den HTTP-Listener. Bei einem DB-Ausfall antworten `/ready`, der Ortskatalog und die Registrierung mit `503`.
+3. Der Backend-Dienst verbindet sich als `stadtconnect_app` und öffnet den Listener, sobald der Readiness-Check erfolgreich ist. Der SQLx-Pool verwendet `READ COMMITTED`, bis zu fünf Verbindungen, drei Sekunden Gesamtzeit für die Probe, zwei Sekunden Statement- und eine Sekunde Lock-Timeout. Readiness prüft Rechte, Rollenattribute, Konto-Constraint, Sitzungsobjekte und die 25 Katalogzeilen. Liveness prüft den HTTP-Listener. Bei einem DB-Ausfall antworten `/ready`, der Ortskatalog und Auth-Operationen mit `503`, sofern sie die Datenbank benötigen.
 
 ## Registrierung im geschlossenen Betrieb
 
 Axum prüft Origin, Intent und vorhandene Fetch Metadata. Eine gültige interne Proxy-Kennung erlaubt genau die von Nginx gesetzte Client-IP. Direkte Aufrufe verwenden die TCP-Gegenstelle. PostgreSQL reserviert globales und Clientbudget. Der HTTP-Adapter liest dann höchstens 8 KiB JSON. Der Core normalisiert die Mailbox, prüft die Adressquote, validiert die Felder und verwendet ein injiziertes UTC-Zeitsignal für das Berliner Kalenderdatum. Argon2id berechnet den PHC-Hash auf dem Blocking-Pool. Der PostgreSQL-Adapter schreibt anschließend die Kontozeile. Die Antwort entsteht nach dem erfolgreichen INSERT und enthält UUID, Anzeigename und Erstellungszeit.
 
 Die Registrierung setzt `Cache-Control: no-store` und antwortet bei fachlichen oder technischen Fehlern mit `application/problem+json`. Das Quotenfenster und der Unique-Constraint sind über Replikate hinweg wirksam. Die Quoten speichern HMAC-Digests und werden in begrenzten Batches bereinigt. SQLx protokolliert keine Statements. PostgreSQL verwendet knappe Fehlermeldungen mit deaktivierter Parameterprotokollierung. [Sicherheitskonzept und verbleibende Risiken](../target/s1/security.md)
+
+## Anmeldung und Sitzungen im geschlossenen Betrieb
+
+Login übernimmt die Mailbox- und Passwortvalidierung aus der Registrierung. Die Krypto-Adapterprüfung lässt ausschließlich das begrenzte S1.2-Kostenprofil zu. Der Dummy-PHC verwendet dieselben Argon2id-Kosten. Erst nach gültiger Verifikation sperrt PostgreSQL das Konto, gleicht den Hash erneut ab und legt bei weniger als fünf gültigen Sitzungen Elternzeile und Bearer gemeinsam an.
+
+Der gemeinsame Zustand lebt in PostgreSQL. Die Laufzeit der Sitzung endet 24 Stunden nach Anlage. Ein Bearer gilt für höchstens zehn Minuten und endet spätestens mit der Sitzung. Der Axum-Extractor `AuthenticatedBearer` übersetzt das Authorization-Schema in einen Aufruf des Authentifizierungsports. Der PostgreSQL-Adapter prüft Bearer und Elternsitzung. Spätere S1.5/S1.6-Schreibpfade können `lock_and_revalidate` für dieselbe Sitzung in der eigenen SQLx-Transaktion aufrufen. Die Kontoidentität stammt aus der Datenbank.
+
+Restore serialisiert die Token-Ausgabe über die Elternzeile. Gültige Tabs erhalten getrennte Bearer derselben Sitzung. Logout löscht diese Elternzeile mit FK-Kaskade und bleibt bei verspäteter Antwort ohne Cookie-Änderung. Auth-Antworten verwenden `Cache-Control: no-store`, `Referrer-Policy: no-referrer` und bei 401 eine zur Authentifizierungsart passende Challenge. [HTTP-Spezifikation](openapi.yaml) · [Sicherheitskonzept und S1.7-Browserzustand](../target/s1/security.md#sitzung-bearer-und-reload)
 
 ## HTTP-Logging und Metriken
 
@@ -122,6 +133,8 @@ Der Import übernimmt die Ortsdaten feldgetreu. Fehlende optionale Felder bleibe
 
 Die Migrationen `0002_create_users.sql` und `0003_create_rate_limit_buckets.sql` ergänzen `users` und `rate_limit_buckets`. `users` speichert UUID, Anzeigename, eindeutige normalisierte ASCII-Mailbox mit C-Kollation, Geburtsdatum, PHC-Hash und UTC-Erstellungszeitpunkt. Die Quotenzeilen haben einen zusammengesetzten Primärschlüssel aus Scope, 32-Byte-HMAC und Fensterbeginn sowie einen Index auf `expires_at`. [Rollen und tatsächlich gewährte Rechte](../target/s1/persistence.md#s12-umgesetzte-rechte)
 
+Migration `0004_create_sessions.sql` legt `sessions` und `session_access_tokens` an. UUID bzw. 32-Byte-Digest dienen als Primärschlüssel. Ein eindeutiger Restore-Digest, Konto- und Session-FKs mit Kaskade, endliche Zeitpunkte, feste Laufzeit-Constraints und Ablaufindizes sichern die Schlüsselfelder. `0005_extend_auth_rate_limit_scopes.sql` ergänzt je drei Login- und Restore-Scopes. Ein minütlicher Worker löscht bis zu 100 abgelaufene Sitzungen mit Kaskade sowie bis zu 500 abgelaufene Bearer separat. Restore räumt zuvor abgelaufene Bearer derselben Sitzung auf und hält die Obergrenze von 32 ein. [Schema und Rechte](../target/s1/persistence.md#s13-umgesetzte-rechte)
+
 ## Lokale Verteilung
 
 ```mermaid
@@ -150,6 +163,6 @@ Die Startbedingungen gelten beim Start durch Compose. Bei einem späteren Datenb
 
 Seit Phase 0.4 definiert `.devcontainer/` die gemeinsame Toolchain auf Debian 13 für AMD64 und ARM64. Der Workspace läuft als `vscode`. Er greift über einen Unix-Socket mit Gruppenberechtigung auf seinen eigenen privilegierten Docker-Dienst zu. Beide Container teilen den Netzwerk-Namespace, damit Tests und Portweiterleitung die Loopback-Ports des inneren Compose-Stacks erreichen. Der Docker-Dienst speichert seinen Zustand in einem eigenen Volume. Die Entwicklungsumgebung verwendet keinen Host-Docker-Socket und kein TCP für die Docker-API. [Einrichtung und Berechtigungen](../../README.md#entwicklungsumgebung)
 
-Das Makefile ruft die bestehenden Cargo-, npm- und Compose-Befehle auf. `make integration-tests` ergänzt den PostgreSQL-Stack um das Test-Overlay für den Loopback-Zugriff. `make e2e-tests` führt die vorhandenen lokalen Playwright-Tests aus und prüft anschließend den vollständigen Stack über Nginx. Der Smoke-Test lädt den Browser-Prototyp und ruft `/api/places` separat über dieselbe Origin ab. Die Betriebsprüfung vergleicht Metriken vor und nach HTTP-Anfragen, korreliert Request-IDs mit den JSON-Logs und prüft mit synthetischen Testwerten die Vertraulichkeit von Anfrageinhalten. Sie pausiert die Testdatenbank und prüft Liveness, Readiness, Fehlerzähler und Wiederherstellung. Beide Docker-Testläufe verwenden pro Lauf ein eigenes Compose-Projekt, einen dynamischen Loopback-Port und eine PostgreSQL-Datenbank im Arbeitsspeicher. [Make-Befehle](../../README.md#make-befehle)
+Das Makefile ruft die bestehenden Cargo-, npm- und Compose-Befehle auf. `make integration-tests` ergänzt den PostgreSQL-Stack um das Test-Overlay für den Loopback-Zugriff. `make e2e-tests` führt die vorhandenen lokalen Playwright-Tests aus und prüft anschließend den vollständigen Stack über Nginx. Der Smoke-Test lädt den Browser-Prototyp und ruft `/api/places` separat über dieselbe Origin ab. Die Betriebsprüfung vergleicht Metriken vor und nach HTTP-Anfragen, korreliert Request-IDs mit den JSON-Logs und prüft mit synthetischen Testwerten die Vertraulichkeit von Anfrageinhalten. Sie pausiert die Testdatenbank und prüft Liveness, Readiness, Fehlerzähler und Wiederherstellung. `make auth-e2e-tests` prüft Login, Restore und Logout über zwei Replikate sowie die reale Cookie-Verarbeitung in Chromium mit Nginx über HTTP und HTTPS. Die Docker-Testläufe verwenden pro Lauf ein eigenes Compose-Projekt, einen dynamischen Loopback-Port und eine PostgreSQL-Datenbank im Arbeitsspeicher. [Make-Befehle](../../README.md#make-befehle)
 
 Seit Phase 0.6 enthält der Dev-Container `cargo-llvm-cov` und die passenden LLVM-Werkzeuge der Rust-Toolchain. `make unit-tests` misst die Zeilenabdeckung mit den isolierten Bibliotheks-Unit-Tests des Core und verlangt mindestens 80 Prozent. `make test` führt auch die statischen Prüfungen aus. Der FR-Testplan und die Review-Checkliste ergänzen die Arbeitsanweisungen. Release, Deployment und Update bleiben Aufgaben späterer Phasen. [Testpläne](../../testing/README.md) · [Codex-Arbeitsanweisungen](../../AGENTS.md)

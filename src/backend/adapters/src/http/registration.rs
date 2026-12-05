@@ -29,6 +29,7 @@ const INTENT_HEADER: &str = "x-stadtconnect-intent";
 const PROXY_HEADER: &str = "x-stadtconnect-proxy-key";
 const SOURCE_HEADER: &str = "x-forwarded-for";
 
+#[derive(Clone)]
 pub struct RegistrationHttpConfig {
     origin: String,
     proxy_key: Option<Zeroizing<String>>,
@@ -39,14 +40,14 @@ impl RegistrationHttpConfig {
         Self { origin, proxy_key }
     }
 
-    fn accepts_origin(&self, headers: &HeaderMap) -> bool {
+    pub(super) fn accepts_origin(&self, headers: &HeaderMap) -> bool {
         single_header(headers, "origin") == Some(self.origin.as_str())
             && single_header(headers, INTENT_HEADER) == Some("same-origin")
             && (!headers.contains_key("sec-fetch-site")
                 || single_header(headers, "sec-fetch-site") == Some("same-origin"))
     }
 
-    fn source(&self, request: &Request) -> Option<IpAddr> {
+    pub(super) fn source(&self, request: &Request) -> Option<IpAddr> {
         if let (Some(key), Some(presented)) = (
             &self.proxy_key,
             single_header(request.headers(), PROXY_HEADER),
@@ -68,7 +69,7 @@ impl RegistrationHttpConfig {
     }
 }
 
-fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(super) fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let values = headers.get_all(name);
     let mut values = values.iter();
     let value = values.next()?.to_str().ok()?;
@@ -121,22 +122,9 @@ async fn register_request<R: RegisterAccount>(
         .await
         .map_err(Problem::from)?;
 
-    if request.uri().query().is_some() {
-        return Err(Problem::Malformed);
-    }
-    if single_header(request.headers(), "content-length")
-        .and_then(|length| length.parse::<u64>().ok())
-        .is_some_and(|length| length > MAX_BODY_BYTES as u64)
-    {
-        return Err(Problem::TooLarge);
-    }
-    let is_json = single_header(request.headers(), "content-type")
-        .and_then(|value| value.parse::<mime::Mime>().ok())
-        .is_some_and(|value| value.essence_str() == "application/json");
-    if !is_json {
-        return Err(Problem::MediaType);
-    }
-    let input = read_input(request).await?;
+    require_no_query(&request)?;
+    require_json(&request)?;
+    let input = read_body(request, parse_input).await?;
     let account = state
         .use_case
         .register(input)
@@ -149,7 +137,39 @@ async fn register_request<R: RegisterAccount>(
     }))
 }
 
-async fn read_input(request: Request) -> Result<RegistrationInput, Problem> {
+pub(super) fn require_no_query(request: &Request) -> Result<(), Problem> {
+    if request.uri().query().is_some() {
+        return Err(Problem::Malformed);
+    }
+    Ok(())
+}
+
+pub(super) fn require_json(request: &Request) -> Result<(), Problem> {
+    check_content_length(request)?;
+    let is_json = single_header(request.headers(), "content-type")
+        .and_then(|value| value.parse::<mime::Mime>().ok())
+        .is_some_and(|value| value.essence_str() == "application/json");
+    if !is_json {
+        return Err(Problem::MediaType);
+    }
+    Ok(())
+}
+
+fn check_content_length(request: &Request) -> Result<(), Problem> {
+    if single_header(request.headers(), "content-length")
+        .and_then(|length| length.parse::<u64>().ok())
+        .is_some_and(|length| length > MAX_BODY_BYTES as u64)
+    {
+        return Err(Problem::TooLarge);
+    }
+    Ok(())
+}
+
+pub(super) async fn read_body<T>(
+    request: Request,
+    parse: impl FnOnce(&[u8]) -> Result<T, Problem>,
+) -> Result<T, Problem> {
+    check_content_length(&request)?;
     let body = tokio::time::timeout(BODY_TIMEOUT, to_bytes(request.into_body(), MAX_BODY_BYTES))
         .await
         .map_err(|_| Problem::Malformed)?
@@ -162,7 +182,7 @@ async fn read_input(request: Request) -> Result<RegistrationInput, Problem> {
                 Problem::Malformed
             }
         })?;
-    let result = parse_input(&body);
+    let result = parse(&body);
     if let Ok(mut owned) = body.try_into_mut() {
         zeroize::Zeroize::zeroize(&mut owned[..]);
     }
@@ -183,6 +203,16 @@ struct RegistrationBody<'a> {
 }
 
 fn parse_input(body: &[u8]) -> Result<RegistrationInput, Problem> {
+    let body: RegistrationBody = parse_object(body)?;
+    Ok(RegistrationInput {
+        display_name: text_field(body.display_name, "/displayName")?,
+        email: text_field(body.email, "/email")?,
+        birth_date: text_field(body.birth_date, "/birthDate")?,
+        password: Zeroizing::new(text_field(body.password, "/password")?),
+    })
+}
+
+pub(super) fn parse_object<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T, Problem> {
     // Ein Objekt verhindert, dass Serde die Felder positionsbezogen als Array einliest.
     if body
         .iter()
@@ -192,16 +222,10 @@ fn parse_input(body: &[u8]) -> Result<RegistrationInput, Problem> {
     {
         return Err(Problem::Malformed);
     }
-    let body: RegistrationBody = serde_json::from_slice(body).map_err(|_| Problem::Malformed)?;
-    Ok(RegistrationInput {
-        display_name: text_field(body.display_name, "/displayName")?,
-        email: text_field(body.email, "/email")?,
-        birth_date: text_field(body.birth_date, "/birthDate")?,
-        password: Zeroizing::new(text_field(body.password, "/password")?),
-    })
+    serde_json::from_slice(body).map_err(|_| Problem::Malformed)
 }
 
-fn text_field(value: Option<&RawValue>, field: &'static str) -> Result<String, Problem> {
+pub(super) fn text_field(value: Option<&RawValue>, field: &'static str) -> Result<String, Problem> {
     let value = value.ok_or(Problem::Validation(
         field,
         "REQUIRED",
@@ -212,7 +236,7 @@ fn text_field(value: Option<&RawValue>, field: &'static str) -> Result<String, P
     })
 }
 
-async fn method_not_allowed(request: Request) -> Response {
+pub(super) async fn method_not_allowed(request: Request) -> Response {
     let mut response = Problem::Method.respond(&request_id(&request));
     response
         .headers_mut()
@@ -224,21 +248,29 @@ async fn not_found(request: Request) -> Response {
     Problem::NotFound.respond(&request_id(&request))
 }
 
-fn request_id(request: &Request) -> String {
-    request.headers()[REQUEST_ID_HEADER]
+pub(super) fn request_id(request: &Request) -> String {
+    request_id_from_headers(request.headers())
+}
+
+pub(super) fn request_id_from_headers(headers: &HeaderMap) -> String {
+    headers[REQUEST_ID_HEADER]
         .to_str()
         .expect("serverseitige UUID als ASCII")
         .to_owned()
 }
 
-fn private_response(mut response: Response) -> Response {
+pub(super) fn private_response(mut response: Response) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     response
 }
 
-enum Problem {
+pub(super) enum Problem {
     Malformed,
     Validation(&'static str, &'static str, &'static str),
     Csrf,
@@ -248,12 +280,18 @@ enum Problem {
     TooLarge,
     MediaType,
     RateLimited(u64),
+    TokenLimit(u64),
+    SessionLimit,
+    Credentials,
+    NotRestorable,
+    AuthRequired,
+    InvalidBearer,
     Internal,
     Unavailable,
 }
 
 impl Problem {
-    fn respond(self, request_id: &str) -> Response {
+    pub(super) fn respond(self, request_id: &str) -> Response {
         let (status, code, title) = match &self {
             Self::Malformed => (400, "MALFORMED_REQUEST", "Ungültige Anfrage"),
             Self::Validation(..) => (400, "VALIDATION_FAILED", "Ungültige Eingabe"),
@@ -263,13 +301,23 @@ impl Problem {
             Self::Conflict => (409, "EMAIL_ALREADY_REGISTERED", "Registrierungskonflikt"),
             Self::TooLarge => (413, "PAYLOAD_TOO_LARGE", "Anfrage zu groß"),
             Self::MediaType => (415, "UNSUPPORTED_MEDIA_TYPE", "Medientyp nicht unterstützt"),
-            Self::RateLimited(_) => (429, "RATE_LIMITED", "Zu viele Registrierungsversuche"),
-            Self::Internal => (500, "INTERNAL_ERROR", "Interner Fehler"),
-            Self::Unavailable => (
-                503,
-                "SERVICE_UNAVAILABLE",
-                "Registrierung derzeit nicht verfügbar",
+            Self::RateLimited(_) => (429, "RATE_LIMITED", "Zu viele Anfragen"),
+            Self::TokenLimit(_) => (
+                429,
+                "ACCESS_TOKEN_LIMIT_REACHED",
+                "Zugangstokenlimit erreicht",
             ),
+            Self::SessionLimit => (409, "SESSION_LIMIT_REACHED", "Sitzungslimit erreicht"),
+            Self::Credentials => (401, "AUTH_INVALID_CREDENTIALS", "Ungültige Zugangsdaten"),
+            Self::NotRestorable => (
+                401,
+                "SESSION_NOT_RESTORABLE",
+                "Sitzung abgelaufen oder ungültig",
+            ),
+            Self::AuthRequired => (401, "AUTH_REQUIRED", "Bearer erforderlich"),
+            Self::InvalidBearer => (401, "AUTH_INVALID_TOKEN", "Ungültiger Bearer"),
+            Self::Internal => (500, "INTERNAL_ERROR", "Interner Fehler"),
+            Self::Unavailable => (503, "SERVICE_UNAVAILABLE", "Dienst derzeit nicht verfügbar"),
         };
         let slug = code.to_ascii_lowercase().replace('_', "-");
         let mut body = json!({
@@ -291,10 +339,23 @@ impl Problem {
             )
                 .into_response(),
         );
-        if let Self::RateLimited(seconds) = self {
+        if let Self::RateLimited(seconds) | Self::TokenLimit(seconds) = self {
             response.headers_mut().insert(
                 header::RETRY_AFTER,
                 HeaderValue::from_str(&seconds.to_string()).expect("Sekunden sind ASCII"),
+            );
+        }
+        let challenge = match self {
+            Self::Credentials => Some(r#"StadtConnect-Credentials realm="stadtconnect""#),
+            Self::NotRestorable => Some(r#"StadtConnect-Session realm="stadtconnect""#),
+            Self::AuthRequired => Some(r#"Bearer realm="stadtconnect""#),
+            Self::InvalidBearer => Some(r#"Bearer realm="stadtconnect", error="invalid_token""#),
+            _ => None,
+        };
+        if let Some(challenge) = challenge {
+            response.headers_mut().insert(
+                header::WWW_AUTHENTICATE,
+                HeaderValue::from_static(challenge),
             );
         }
         response

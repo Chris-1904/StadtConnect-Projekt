@@ -14,14 +14,16 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use stadtconnect_core::{
     domain::Place,
-    ports::{ListPlaces, PlaceReadError, accounts::RegisterAccount},
+    ports::{ListPlaces, PlaceReadError, accounts::RegisterAccount, sessions::ManageSessions},
 };
 use tokio::net::TcpListener;
 
 mod observability;
 mod registration;
+mod sessions;
 pub use observability::REQUEST_LOG_TARGET;
 pub use registration::RegistrationHttpConfig;
+pub use sessions::{AuthenticatedBearer, BearerState, CookieProfile};
 
 pub async fn serve(listener: TcpListener, app: Router) -> io::Result<()> {
     axum::serve(
@@ -54,6 +56,29 @@ where
 {
     observability::instrument(
         routes(places, database_is_ready).merge(registration::routes(registration, config)),
+    )
+}
+
+pub fn router_with_auth<L, P, F, R, A>(
+    places: L,
+    database_is_ready: P,
+    registration: R,
+    sessions: A,
+    config: RegistrationHttpConfig,
+    cookies: CookieProfile,
+    host: String,
+) -> Router
+where
+    L: ListPlaces + 'static,
+    P: Fn() -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = bool> + Send,
+    R: RegisterAccount + 'static,
+    A: ManageSessions + 'static,
+{
+    observability::instrument(
+        routes(places, database_is_ready)
+            .merge(registration::routes(registration, config.clone()))
+            .merge(sessions::routes(sessions, config, cookies, host)),
     )
 }
 

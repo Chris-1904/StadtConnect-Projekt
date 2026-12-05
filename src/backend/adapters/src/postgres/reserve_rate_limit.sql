@@ -1,5 +1,5 @@
 WITH period AS (
-    SELECT date_bin(make_interval(secs => $3), statement_timestamp(), TIMESTAMPTZ '2000-01-01 00:00:00+00') AS starts,
+    SELECT date_bin(make_interval(secs => $3), coalesce($5::timestamptz, statement_timestamp()), TIMESTAMPTZ '2000-01-01 00:00:00+00') AS starts,
            make_interval(secs => $3) AS width
 ), reservation AS (
     INSERT INTO rate_limit_buckets (scope, key_digest, window_started_at, expires_at, used)
@@ -10,5 +10,5 @@ WITH period AS (
     RETURNING 1
 )
 SELECT CASE WHEN EXISTS (SELECT FROM reservation) THEN 0
-            ELSE GREATEST(1, ceil(extract(epoch FROM starts + width - clock_timestamp()))::bigint)
+            ELSE GREATEST(1, ceil(extract(epoch FROM starts + width - coalesce($5::timestamptz, clock_timestamp())))::bigint)
        END FROM period

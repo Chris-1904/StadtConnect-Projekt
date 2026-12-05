@@ -1,11 +1,15 @@
 use std::net::IpAddr;
 
+use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use stadtconnect_core::{
     domain::accounts::UniversityEmail,
-    ports::accounts::{RateLimitError, RateLimiter},
+    ports::{
+        accounts::{RateLimitError, RateLimiter},
+        sessions::{AuthError, AuthRateLimiter},
+    },
 };
 use zeroize::Zeroizing;
 
@@ -18,10 +22,35 @@ pub struct RegistrationLimits {
     pub emails_per_hour: i32,
 }
 
+#[derive(Clone, Copy)]
+pub struct SessionLimits {
+    pub login_global_per_minute: i32,
+    pub login_clients_per_15_minutes: i32,
+    pub login_emails_per_15_minutes: i32,
+    pub restore_global_per_minute: i32,
+    pub restore_clients_per_minute: i32,
+    pub restore_sessions_per_minute: i32,
+}
+
+impl Default for SessionLimits {
+    fn default() -> Self {
+        Self {
+            login_global_per_minute: 120,
+            login_clients_per_15_minutes: 20,
+            login_emails_per_15_minutes: 10,
+            restore_global_per_minute: 300,
+            restore_clients_per_minute: 60,
+            restore_sessions_per_minute: 20,
+        }
+    }
+}
+
+#[derive(Clone)]
 pub struct PostgresRateLimiter {
     pool: PgPool,
     key: Zeroizing<[u8; 32]>,
     limits: RegistrationLimits,
+    sessions: SessionLimits,
 }
 
 impl PostgresRateLimiter {
@@ -30,7 +59,13 @@ impl PostgresRateLimiter {
             pool,
             key: Zeroizing::new(key),
             limits,
+            sessions: SessionLimits::default(),
         }
+    }
+
+    pub fn with_session_limits(mut self, limits: SessionLimits) -> Self {
+        self.sessions = limits;
+        self
     }
 
     async fn reserve(
@@ -40,6 +75,23 @@ impl PostgresRateLimiter {
         window_seconds: f64,
         quota: i32,
     ) -> Result<(), RateLimitError> {
+        tokio::time::timeout(
+            DATABASE_TIMEOUT,
+            self.reserve_on(&self.pool, scope, subject, window_seconds, quota, None),
+        )
+        .await
+        .map_err(|_| RateLimitError::Unavailable)?
+    }
+
+    async fn reserve_on<'e>(
+        &self,
+        executor: impl PgExecutor<'e>,
+        scope: &'static str,
+        subject: &[u8],
+        window_seconds: f64,
+        quota: i32,
+        now: Option<DateTime<Utc>>,
+    ) -> Result<(), RateLimitError> {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.key.as_slice())
             .expect("HMAC akzeptiert einen Schlüssel mit 32 Byte");
         mac.update(scope.as_bytes());
@@ -47,15 +99,14 @@ impl PostgresRateLimiter {
         mac.update(subject);
         let digest = mac.finalize().into_bytes();
 
-        let query = sqlx::query_scalar::<_, i64>(include_str!("reserve_rate_limit.sql"))
+        let retry = sqlx::query_scalar::<_, i64>(include_str!("reserve_rate_limit.sql"))
             .bind(scope)
             .bind(digest.as_slice())
             .bind(window_seconds)
             .bind(quota)
-            .fetch_one(&self.pool);
-        let retry = tokio::time::timeout(DATABASE_TIMEOUT, query)
+            .bind(now)
+            .fetch_one(executor)
             .await
-            .map_err(|_| RateLimitError::Unavailable)?
             .map_err(|_| RateLimitError::Unavailable)?;
         if retry > 0 {
             return Err(RateLimitError::Limited {
@@ -88,6 +139,88 @@ impl RateLimiter for PostgresRateLimiter {
             self.limits.emails_per_hour,
         )
         .await
+    }
+}
+
+fn auth_limit_error(error: RateLimitError) -> AuthError {
+    match error {
+        RateLimitError::Limited { retry_after } => AuthError::RateLimited(retry_after),
+        RateLimitError::Unavailable => AuthError::Unavailable,
+    }
+}
+
+impl AuthRateLimiter for PostgresRateLimiter {
+    async fn admit_login(&self, source: IpAddr) -> Result<(), AuthError> {
+        self.reserve(
+            "login-global",
+            b"",
+            60.0,
+            self.sessions.login_global_per_minute,
+        )
+        .await
+        .map_err(auth_limit_error)?;
+        self.reserve(
+            "login-client",
+            source.to_canonical().to_string().as_bytes(),
+            900.0,
+            self.sessions.login_clients_per_15_minutes,
+        )
+        .await
+        .map_err(auth_limit_error)?;
+        Ok(())
+    }
+
+    async fn admit_restore(&self, source: IpAddr) -> Result<(), AuthError> {
+        self.reserve(
+            "restore-global",
+            b"",
+            60.0,
+            self.sessions.restore_global_per_minute,
+        )
+        .await
+        .map_err(auth_limit_error)?;
+        self.reserve(
+            "restore-client",
+            source.to_canonical().to_string().as_bytes(),
+            60.0,
+            self.sessions.restore_clients_per_minute,
+        )
+        .await
+        .map_err(auth_limit_error)?;
+        Ok(())
+    }
+
+    async fn admit_email(&self, email: &UniversityEmail) -> Result<(), AuthError> {
+        self.reserve(
+            "login-email",
+            email.as_str().as_bytes(),
+            900.0,
+            self.sessions.login_emails_per_15_minutes,
+        )
+        .await
+        .map_err(auth_limit_error)?;
+        Ok(())
+    }
+}
+
+impl PostgresRateLimiter {
+    pub(super) async fn admit_session(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        session_id: uuid::Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<(), AuthError> {
+        self.reserve_on(
+            connection,
+            "restore-session",
+            session_id.as_bytes(),
+            60.0,
+            self.sessions.restore_sessions_per_minute,
+            Some(now),
+        )
+        .await
+        .map_err(auth_limit_error)?;
+        Ok(())
     }
 }
 

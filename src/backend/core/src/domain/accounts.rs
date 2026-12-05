@@ -50,6 +50,7 @@ impl DisplayName {
     }
 }
 
+#[derive(Clone)]
 pub struct UniversityDomains(Vec<String>);
 
 impl UniversityDomains {
@@ -159,11 +160,11 @@ impl Password {
     }
 }
 
-pub struct PasswordHash(String);
+pub struct PasswordHash(Zeroizing<String>);
 
 impl PasswordHash {
     pub fn from_encoded(encoded: String) -> Self {
-        Self(encoded)
+        Self(Zeroizing::new(encoded))
     }
 
     pub fn as_str(&self) -> &str {
