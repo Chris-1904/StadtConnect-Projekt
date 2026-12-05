@@ -7,10 +7,10 @@
 | R-01 | Lernkurve Rust (async, Traits, sqlx) verzögert S1 | hoch / hoch | Backend-Skelett zuerst (Issue #26), kleine Issues, Muster für einen Endpunkt vorgeben und dann kopieren |
 | R-02 | Umbau von `app.js` von synchronem `localStorage` auf asynchrone API-Aufrufe bricht Ansichten | mittel / mittel | Pro Slice umstellen (Issues #33–#35), vorhandene Playwright-Tests gegen `docker compose` weiterverwenden |
 | R-03 | Öffentliche Overpass-Instanzen bleiben unzuverlässig (Prototyp: HTTP 406/429/502) | hoch / niedrig | Seed aus `catalog.json` bleibt der Grundbestand, Import ist optional und fehlertolerant (ADR-008) |
-| R-04 | Bearer-Token im Browser ist bei XSS gefährdet | niedrig / hoch | Escaping aller Ausgaben, Content-Security-Policy am Frontend-Proxy, Token nur im Speicher, kurze Gültigkeit (ADR-006) |
+| R-04 | Bearer-Token im Browser ist bei XSS gefährdet | niedrig / hoch | Sichere Texteinbettung, Content-Security-Policy, Bearer im Arbeitsspeicher, kurzer Bearer und zentraler Widerruf. Same-Origin-XSS kann weiterhin im Browser Restore auslösen. [S1-Sicherheitsentwurf](s1/security.md) |
 | R-05 | `openapi.yaml` und Implementierung laufen auseinander | mittel / mittel | Vertragstests und projektspezifische Review-Checkliste (ADR-005) |
 | R-06 | Gemeldete Inhalte werden nicht bearbeitet, weil keine Moderation festgelegt ist | mittel / mittel | Offener Punkt in den Anforderungen. Meldungen werden gespeichert , Prozess vor öffentlichem Einsatz klären |
-| R-07 | Missbrauch durch Selbstauskunft „Studierende:r“ bis zur E-Mail-Bestätigung (S5) | mittel / mittel | Bis S5 nur lokale Nutzung, S5 vor öffentlichem Einsatz (`plan/slices.md`) |
+| R-07 | Missbrauch durch Selbstauskunft „Studierende:r“ bis zur E-Mail-Bestätigung (S5) | mittel / mittel | Bis S5 geschlossener Entwicklungs- und Testbetrieb mit synthetischen Konten. E-Mail-Besitz und aktuelle Immatrikulation sind getrennte Nachweise. [S1-Abgleich](s1/README.md#ausgangslage-und-anforderungsabgleich) |
 
 ## 11.2 Technische Schulden und Inkonsistenzen (Ist)
 

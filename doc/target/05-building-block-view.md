@@ -93,12 +93,12 @@ src/
 doc/current/  # OpenAPI und aktuelle Bausteinsicht
 ```
 
-`core` (Paketname `stadtconnect-core`) enthält fachliche Module und Ports ohne I/O-Abhängigkeiten; `adapters` hängt von `core` ab; `server` verdrahtet beide. `UnitOfWork`, Repository-Traits, `Clock`, `PasswordHasher`, `TokenGenerator`, `Mailer`, `PlaceSource` und `TileSource` sind geplante Ports. Die Frontend-Dateien `api.js` und `session.js` werden in `api/` eingeordnet; Fachzustand liegt nicht im localStorage. Nur unkritische UI-Filter dürfen dort verbleiben. Ordner entstehen bei Bedarf pro Slice.
+`core` (Paketname `stadtconnect-core`) enthält fachliche Module und Ports ohne I/O-Abhängigkeiten. `adapters` hängt von `core` ab. Der `server` verdrahtet beide. `UnitOfWork`, Repository-Traits, `Clock`, `PasswordHasher`, `TokenGenerator`, `Mailer`, `PlaceSource` und `TileSource` sind geplante Ports. Die [Core-Modulplanung für S1](s1/persistence.md#core-module-und-ports) beschreibt die Zuständigkeiten und Adaptergrenzen. Die Frontend-Dateien `api.js` und `session.js` werden in `api/` eingeordnet. Der Fachzustand wird über die Backend-API geladen. Nur unkritische UI-Filter dürfen dort verbleiben. Ordner entstehen bei Bedarf pro Slice.
 
 ## 5.3 REST-Schnittstelle (Zielentwurf)
 
 
-Vertrag: `doc/current/openapi.yaml` (bei Umsetzung aktuell halten) (contract-first, ADR-005). Fachliche Pfade liegen unter `/api` (die Pfade in den Issues #27–#32 sind relativ dazu). **Auth:** – = öffentlich, B = Bearer-Token nötig, B/Host = nur der Host des Treffens.
+Der [Ist-Vertrag](../current/openapi.yaml) beschreibt verfügbare Operationen. Der getrennte [S1-Entwurf](s1/api.md) einschließlich [OpenAPI](s1/openapi.yaml) beschreibt geplante Operationen. Die Tabelle gibt den Überblick je Slice. Fachliche Pfade liegen unter `/api`. In der Spalte Auth steht „–“ für Gastzugriff, „B“ für Bearer und „B/Host“ für die Bearer- und Host-Prüfung.
 
 | Methode und Pfad | Auth | Zweck | FR | Slice |
 |---|---|---|---|---|
@@ -108,17 +108,19 @@ Vertrag: `doc/current/openapi.yaml` (bei Umsetzung aktuell halten) (contract-fir
 | `GET/HEAD /api/places` | – | Vollständigen geprüften Ortskatalog abrufen | FR-14 | Foundation |
 | `POST /api/auth/register` | – | Konto anlegen, unter 18 → 400 | FR-18 | S1 |
 | `POST /api/auth/login` | – | Token ausstellen | FR-19 | S1 |
-| `POST /api/auth/logout` | B | Token widerrufen | FR-19 | S1 |
+| `POST /api/auth/logout` | B | Aktuelle Sitzung widerrufen | FR-19 | S1 |
+| `POST /api/auth/session/restore` | HttpOnly-Cookie und CSRF-Prüfung | Neuen Bearer für bestehende Sitzung ausgeben | FR-19 | S1 |
 | `POST /api/auth/email-verification` | – | Bestätigungstoken aus dem Link einlösen | FR-21 | S5 |
 | `GET /api/places?category&district` | – | Optionale Filter für den Ortskatalog | FR-15 | S2 |
 | `GET /api/places/{id}` | – | Ortsdetails inkl. geplanter Treffen, fehlende Angaben als `null` | FR-16 | S2 |
-| `GET /api/meetups?type&category&district&date&today` | – | Kommende, nicht abgesagte Treffen einschließlich ausgebuchter Treffen und mit Schnellfilter „Heute“ | FR-01, FR-02 | S1 |
-| `GET /api/meetups/{id}` | – | Treffendetails (auch Ziel des Teilen-Links) | FR-03, FR-11 | S1, S4 |
-| `POST /api/meetups` | B | Treffen anlegen, Host-Teilnahme als Vorschlag | FR-07, FR-08 | S1, S3 |
+| `GET/HEAD /api/meetups` | – | Kommende, nicht abgesagte Treffen einschließlich ausgebuchter Treffen und mit Schnellfilter „Heute“ | FR-01, FR-02 | S1 |
+| `GET/HEAD /api/meetups/{id}` | – | Treffendetails (auch Ziel des Teilen-Links) | FR-03, FR-11 | S1, S4 |
+| `POST /api/meetups` | B | Treffen mit bestätigter Host-Teilnahme anlegen. Quorum folgt in S3. | FR-07, FR-08 | S1, S3 |
 | `PATCH /api/meetups/{id}` | B/Host | Zukünftiges Treffen bearbeiten | FR-09 | S3 |
 | `POST /api/meetups/{id}/cancellation` | B/Host | Treffen absagen | FR-10 | S3 |
 | `POST /api/meetups/{id}/participants` | B | Beitreten. S1: 409 wenn voll. Ab S3: Status `waitlisted` | FR-04, FR-06 | S1, S3 |
-| `DELETE /api/meetups/{id}/participants/me` | B | Zurückziehen, Wartelisten-Erste:r rückt nach | FR-05, FR-06 | S1, S3 |
+| `GET/HEAD /api/meetups/{id}/participants/me` | B | Eigene Teilnahme abrufen, Ergänzungsvorschlag | FR-04, FR-05 | S1 |
+| `DELETE /api/meetups/{id}/participants/me` | B | Eigene Teilnahme vor Start zurückziehen. Nachrücken folgt in S3. | FR-05, FR-06 | S1, S3 |
 | `GET /api/me/meetups` | B | Eigene und beigetretene Treffen getrennt, inkl. Absagen | FR-13 | S3 |
 | `GET /api/me/profile`, `PATCH /api/me/profile` | B | Eigenes Profil inkl. Sichtbarkeit je Feld | FR-20 | S5 |
 | `GET /api/users/{id}` | – | Öffentliches Profil (nur freigegebene Felder) | FR-20 | S5 |

@@ -17,6 +17,23 @@ Die [Testmatrix](requirements.md) ordnet die Prüfungen den Anforderungen FR-01 
 
 `make test` startet alle Pflichtprüfungen mit GNU Make im Keep-going-Modus. Unabhängige Ziele laufen nach einem Fehler weiter. Jeder fehlgeschlagene Pflichtschritt führt zu einem von null verschiedenen Exit-Code. Laufprotokolle der Frontend-Tests liegen in `StadtConnect/tests/artifacts/`. Die Docker-Tests verwenden pro Lauf ein eigenes Compose-Projekt und dynamische Loopback-Ports. Sie entfernen ihre Container und Netzwerke und behalten vorhandene Docker-Volumes.
 
+<a name="pruefstrategie-je-aenderung"></a>
+
+## Prüfstrategie je Änderung
+
+| Anlass | Pflichtumfang |
+|---|---|
+| Einzelnes Arbeitspaket | `make check` und gezielte Prüfungen der betroffenen Module, Grenzwerte und Fehlerpfade. Bei Core-Änderungen das 80-Prozent-Gate per `make unit-tests`. Bei API-, DB- und UI-Änderungen die betroffenen Vertrags-, PostgreSQL- und Browser-Prüfungen ausführen. Änderungen über mehrere Schichten bis zum Browser prüfen. |
+| Sicherheitskritische Änderung | Zusätzlich umfassende positive und negative Tests der betroffenen Sicherheitskette einschließlich Core/Coverage, API, realer DB, Browser und Proxy soweit beteiligt. Beispiele sind Domain/Alter, Passwörter, Rollen, Bearer, Reload, Logout, CSRF, Rate-Limits, Datenschutz und konkurrierende Rechte-/Kapazitätsänderungen. Bei Verteilung und Konkurrenz mit mindestens zwei Backend-Instanzen oder getrennten DB-Verbindungen entsprechend dem Prüffall testen. |
+| Abgeschlossener Vertical Slice | Vollständiges `make test` mit Statistik und Fehlerstatus, OpenAPI-Validierung bei Vertragsänderungen, Review und FR-bezogene Abnahme. Release-Nachweise sind dem Quellstand zuzuordnen. |
+| Dokumentations- oder Vertragsentwurf | `make check`, interne Links, Übereinstimmung mit FR, Ist- und Zielarchitektur und gegebenenfalls OpenAPI-Validierung. Ausgeführte Foundation-Tests und geplante Fachtests im Bericht eindeutig benennen. |
+
+Die [S1-Abnahmefälle](s1-acceptance.md) konkretisieren die positive und negative Abdeckung je FR. Dokumentiere Befehl, Ergebnis, relevanten Fehler und gegebenenfalls ausgefallene Prüfungen. Externe Live-Tests und bekannte Defekte bleiben separat dokumentiert. Beide OpenAPI-Dokumente lassen sich mit `openapi-spec-validator` 0.9.0 aus einer temporären Python-Umgebung prüfen.
+
+```sh
+openapi-spec-validator doc/current/openapi.yaml doc/target/s1/openapi.yaml
+```
+
 ## Coverage der Backend-Geschäftslogik
 
 `cargo-llvm-cov` 0.9.3 verwendet LLVM Source-Based Coverage aus der Rust-Komponente `llvm-tools-preview`. Gemessen werden die ausführbaren Quellzeilen des gesamten produktiven Crates `stadtconnect-core` unter `src/backend/core/src/`:

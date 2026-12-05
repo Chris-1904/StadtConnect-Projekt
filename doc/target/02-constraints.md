@@ -23,7 +23,7 @@
 
 ## Fachliche Randbedingungen
 
-- Zielgruppe: Studierende ab 18; Gäste dürfen Treffen und Orte ohne Konto ansehen. Die Registrierung verwendet ab S1 eine Freigabeliste für Hochschul-E-Mail-Adressen. Die Bestätigung der Adresse per Link folgt in S5 (FR-21).
+- Zielgruppe für S1 sind Studierende der TH Mannheim ab 18. Gäste dürfen Treffen und Orte ohne Konto ansehen. Die Registrierung vergleicht die E-Mail-Domain exakt mit der konfigurierten Freigabeliste für `stud.th-mannheim.de` und `stud.hs-mannheim.de`. Bis zur Bestätigung in S5 (FR-21) gilt der geschlossene Entwicklungs- und Testbetrieb mit synthetischen Konten. Die Domain-Freigabe weist keine Immatrikulation nach. [S1-Geschäftsregeln](s1/README.md#verbindliche-geschaeftsregeln)
 - Geprüfte, kostenlose Sport- und Lernorte in Lindenhof, Neckarau und Rheinau; MVP startet mit 25 geprüften Seed-Orten. Unbelegte Ortsdetails werden nicht erfunden.
 - E-Mail und Geburtsdatum niemals öffentlich (FR-20); kein Buchungs- oder Vereinssystem.
 - Offene Anforderungen laut Anforderungsliste: Moderation von Meldungen, Benachrichtigungen und Barrierefreiheit der Orte. Nicht als beschlossen behandeln.
