@@ -14,10 +14,16 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use stadtconnect_core::{
     domain::Place,
-    ports::{ListPlaces, PlaceReadError, accounts::RegisterAccount, sessions::ManageSessions},
+    ports::{
+        ListPlaces, PlaceReadError,
+        accounts::RegisterAccount,
+        meetups::{GetMeetup, GuestReadLimiter, ListMeetups},
+        sessions::ManageSessions,
+    },
 };
 use tokio::net::TcpListener;
 
+mod meetups;
 mod observability;
 mod registration;
 mod sessions;
@@ -59,7 +65,7 @@ where
     )
 }
 
-pub fn router_with_auth<L, P, F, R, A>(
+pub fn routes_with_auth<L, P, F, R, A>(
     places: L,
     database_is_ready: P,
     registration: R,
@@ -75,11 +81,18 @@ where
     R: RegisterAccount + 'static,
     A: ManageSessions + 'static,
 {
-    observability::instrument(
-        routes(places, database_is_ready)
-            .merge(registration::routes(registration, config.clone()))
-            .merge(sessions::routes(sessions, config, cookies, host)),
-    )
+    routes(places, database_is_ready)
+        .merge(registration::routes(registration, config.clone()))
+        .merge(sessions::routes(sessions, config, cookies, host))
+}
+
+pub fn with_public_meetups(
+    app: Router,
+    use_case: impl ListMeetups + GetMeetup + 'static,
+    limiter: impl GuestReadLimiter + 'static,
+    config: RegistrationHttpConfig,
+) -> Router {
+    observability::instrument(app.merge(meetups::routes(use_case, limiter, config)))
 }
 
 fn routes<L, P, F>(use_case: L, database_is_ready: P) -> Router

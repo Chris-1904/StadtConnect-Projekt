@@ -42,5 +42,6 @@ pub struct PlaceSource {
 mod tests;
 
 pub mod accounts;
+pub mod meetups;
 
 pub mod sessions;

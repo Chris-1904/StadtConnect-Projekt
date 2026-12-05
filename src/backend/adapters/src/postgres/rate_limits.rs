@@ -242,3 +242,16 @@ pub async fn clean_expired(pool: &PgPool) -> Result<u64, RateLimitError> {
         .map(|result| result.rows_affected())
         .map_err(|_| RateLimitError::Unavailable)
 }
+
+impl stadtconnect_core::ports::meetups::GuestReadLimiter for PostgresRateLimiter {
+    async fn admit_guest_read(&self, source: IpAddr) -> Result<(), RateLimitError> {
+        self.reserve("meetup-read-global", b"", 60.0, 600).await?;
+        self.reserve(
+            "meetup-read-client",
+            source.to_canonical().to_string().as_bytes(),
+            60.0,
+            120,
+        )
+        .await
+    }
+}

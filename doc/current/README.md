@@ -1,6 +1,6 @@
 # Aktuelle Architektur von StadtConnect Mannheim
 
-Der beschriebene Stand umfasst die Foundation, die Registrierung aus S1.2 und den Authentifizierungspfad aus S1.3. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
+Der beschriebene Stand umfasst die Foundation, die Registrierung aus S1.2, den Authentifizierungspfad aus S1.3 und die Gastansichten aus S1.4. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
 
 ## Ebene 1 – Systembausteine
 
@@ -65,6 +65,8 @@ Crate-Abhängigkeiten führen von `server` zu `adapters` und `core` sowie von `a
 | `/api/auth/login` | POST | `200`, `400`, `401`, `403`, `409`, `413`, `415`, `429`, `500`, `503` | Origin, Host und Intent. JSON-Zugangsdaten. |
 | `/api/auth/session/restore` | POST | `200`, `400`, `401`, `403`, `413`, `429`, `500`, `503` | Origin, Host und Intent. Profilgebundenes Restore-Cookie und leerer Body. |
 | `/api/auth/logout` | POST | `204`, `400`, `401`, `403`, `413`, `500`, `503` | Origin, Host und Intent. Bearer und leerer Body. |
+| `/api/meetups` | GET, HEAD | `200`, `400`, `429`, `500`, `503` | Gastzugriff über Nginx an Loopback. |
+| `/api/meetups/{id}` | GET, HEAD | `200`, `400`, `404`, `429`, `500`, `503` | Gastzugriff über Nginx an Loopback. |
 | `/api/places` | GET, HEAD | `200`, `500`, `503` | Über Nginx und direkt im Backend-Netz. |
 | `/health` | GET, HEAD | `200` | Direkt im Backend-Netz. |
 | `/ready` | GET, HEAD | `200`, `503` | Direkt im Backend-Netz. |
@@ -76,7 +78,7 @@ Axum übernimmt `HEAD` aus den registrierten `GET`-Routen und entfernt den Antwo
 
 1. `provision` nutzt den Bootstrap-Datenbankbesitzer. In einer Transaktion werden Owner-, Migrations- und App-Rolle eingerichtet, öffentliche Schema- und Datenbankrechte entzogen und vorhandene Foundation-Objekte übertragen. Das Provisioning und der Migrationsdienst koordinieren sich über dieselbe datenbankweite Advisory-Sperre.
 2. `migrate` verbindet sich mit `stadtconnect_migrator` und setzt `SET ROLE stadtconnect_owner`. SQLx prüft Historie und Checksummen und führt neue Migrationen aus. Danach werden die expliziten Objekt-Grants und der Katalogimport gemeinsam committed. Der Seed nutzt die 25 realen Einträge aus `StadtConnect/data/catalog.json` und ergänzt fehlende IDs atomar. Vorhandene Ortswerte und die erste Historienzeile bleiben erhalten.
-3. Der Backend-Dienst verbindet sich als `stadtconnect_app` und öffnet den Listener, sobald der Readiness-Check erfolgreich ist. Der SQLx-Pool verwendet `READ COMMITTED`, bis zu fünf Verbindungen, drei Sekunden Gesamtzeit für die Probe, zwei Sekunden Statement- und eine Sekunde Lock-Timeout. Readiness prüft Rechte, Rollenattribute, Konto-Constraint, Sitzungsobjekte und die 25 Katalogzeilen. Liveness prüft den HTTP-Listener. Bei einem DB-Ausfall antworten `/ready`, der Ortskatalog und Auth-Operationen mit `503`, sofern sie die Datenbank benötigen.
+3. Der Backend-Dienst verbindet sich als `stadtconnect_app` und öffnet den Listener, sobald der Readiness-Check erfolgreich ist. Der SQLx-Pool verwendet `READ COMMITTED`, bis zu fünf Verbindungen, drei Sekunden Gesamtzeit für die Probe, zwei Sekunden Statement- und eine Sekunde Lock-Timeout. Readiness prüft Rechte, Rollenattribute, Konto-Constraint, Sitzungs- und Treffensobjekte, die Spaltenrechte für Gastabfragen und die 25 Katalogzeilen. Liveness prüft den HTTP-Listener. Bei einem DB-Ausfall antworten `/ready`, der Ortskatalog, die Gastansichten und Auth-Operationen mit `503`, sofern sie die Datenbank benötigen.
 
 ## Registrierung im geschlossenen Betrieb
 
@@ -91,6 +93,12 @@ Login übernimmt die Mailbox- und Passwortvalidierung aus der Registrierung. Die
 Der gemeinsame Zustand lebt in PostgreSQL. Die Laufzeit der Sitzung endet 24 Stunden nach Anlage. Ein Bearer gilt für höchstens zehn Minuten und endet spätestens mit der Sitzung. Der Axum-Extractor `AuthenticatedBearer` übersetzt das Authorization-Schema in einen Aufruf des Authentifizierungsports. Der PostgreSQL-Adapter prüft Bearer und Elternsitzung. Spätere S1.5/S1.6-Schreibpfade können `lock_and_revalidate` für dieselbe Sitzung in der eigenen SQLx-Transaktion aufrufen. Die Kontoidentität stammt aus der Datenbank.
 
 Restore serialisiert die Token-Ausgabe über die Elternzeile. Gültige Tabs erhalten getrennte Bearer derselben Sitzung. Logout löscht diese Elternzeile mit FK-Kaskade und bleibt bei verspäteter Antwort ohne Cookie-Änderung. Auth-Antworten verwenden `Cache-Control: no-store`, `Referrer-Policy: no-referrer` und bei 401 eine zur Authentifizierungsart passende Challenge. [HTTP-Spezifikation](openapi.yaml) · [Sicherheitskonzept und S1.7-Browserzustand](../target/s1/security.md#sitzung-bearer-und-reload)
+
+## Gastansichten für Treffen
+
+`PublicMeetups` prüft die Filter und ermittelt Kalenderfenster mit einer injizierbaren Uhr in Europe/Berlin. Die Liste kombiniert Typ, Kategorie, Katalogbezirk und Datum mit `startsAt > jetzt`. `today=true` bestimmt das Berliner Datum und akzeptiert ein zusätzliches identisches `date`. Die PostgreSQL-Abfrage liest die nach Start und UUID sortierte Seite und zählt bestätigte Teilnehmer im selben Statement-Snapshot. Der opake Cursor enthält den letzten ausgegebenen Sortierschlüssel. Begonnene Treffen bleiben über ihre ID lesbar.
+
+Axum gibt den öffentlichen Ortsauszug und ausschließlich den Anzeigenamen des Hosts aus. Der Nginx-Pfad übermittelt die vertrauenswürdige Quelladresse für die PostgreSQL-Quoten von 120 Leseanfragen je Quelle und 600 insgesamt pro UTC-Minute. GET und HEAD verwenden dieselbe Quote und liefern `Cache-Control: no-store`. [HTTP-Spezifikation](openapi.yaml)
 
 ## HTTP-Logging und Metriken
 
@@ -134,6 +142,8 @@ Der Import übernimmt die Ortsdaten feldgetreu. Fehlende optionale Felder bleibe
 Die Migrationen `0002_create_users.sql` und `0003_create_rate_limit_buckets.sql` ergänzen `users` und `rate_limit_buckets`. `users` speichert UUID, Anzeigename, eindeutige normalisierte ASCII-Mailbox mit C-Kollation, Geburtsdatum, PHC-Hash und UTC-Erstellungszeitpunkt. Die Quotenzeilen haben einen zusammengesetzten Primärschlüssel aus Scope, 32-Byte-HMAC und Fensterbeginn sowie einen Index auf `expires_at`. [Rollen und tatsächlich gewährte Rechte](../target/s1/persistence.md#s12-umgesetzte-rechte)
 
 Migration `0004_create_sessions.sql` legt `sessions` und `session_access_tokens` an. UUID bzw. 32-Byte-Digest dienen als Primärschlüssel. Ein eindeutiger Restore-Digest, Konto- und Session-FKs mit Kaskade, endliche Zeitpunkte, feste Laufzeit-Constraints und Ablaufindizes sichern die Schlüsselfelder. `0005_extend_auth_rate_limit_scopes.sql` ergänzt je drei Login- und Restore-Scopes. Ein minütlicher Worker löscht bis zu 100 abgelaufene Sitzungen mit Kaskade sowie bis zu 500 abgelaufene Bearer separat. Restore räumt zuvor abgelaufene Bearer derselben Sitzung auf und hält die Obergrenze von 32 ein. [Schema und Rechte](../target/s1/persistence.md#s13-umgesetzte-rechte)
+
+`0006_create_meetups_and_participations.sql` legt `meetups` und `participations` an. Fremdschlüssel binden Katalogort, Host und Teilnahme an gültige Zeilen. Der aufgeschobene Host-FK erzwingt die Host-Teilnahme beim Commit. CHECKs sichern Zeitfolge, Kapazitätsgrenzen und die artabhängigen Felder. `0007_extend_guest_rate_limit_scopes.sql` ergänzt die beiden Gastquoten. [S1.4-Rechte](../target/s1/persistence.md#s14-umgesetzte-rechte)
 
 ## Lokale Verteilung
 

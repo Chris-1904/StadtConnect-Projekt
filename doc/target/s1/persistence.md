@@ -1,6 +1,6 @@
 # S1 · Rust-Core und PostgreSQL-Entwurf
 
-Die Registrierung, das Konto- und Quotenschema sowie die S1.2-Rollen sind umgesetzt. Die Sitzungs-, Treffens- und Teilnahmeentwürfe beschreiben spätere Pakete.
+Konten, Sitzungen, das Treffens- und Teilnahmeschema sowie die öffentlichen Leseoperationen sind umgesetzt. Die Schreibtransaktionen für Treffen und Teilnahmen folgen in S1.5 und S1.6.
 
 ## Core-Module und Ports
 
@@ -68,6 +68,10 @@ Die zusammengesetzte Host-Referenz schützt auch vor versehentlicher Löschung d
 | `rate_limit_buckets` | `SELECT, INSERT, DELETE`, `UPDATE (used)` | Quotenreservierung und Cleanup. |
 
 Bootstrap, Owner und Migrator behalten ihre getrennten Funktionen. Der Owner besitzt beide neuen Tabellen. Die App erhält weder Schema-DDL, `TRUNCATE`, Zugriff auf SQLx-Historie, Rollenmitgliedschaften, Rechteweitergabe noch Schreibrechte am Ortskatalog. Abgelaufene Sitzungen zählen sofort aus der Kapazität heraus. Der Worker löscht je Minute bis zu 100 abgelaufene Elternzeilen mit `SKIP LOCKED` und bis zu 500 abgelaufene Bearer separat. Restore bereinigt seine eigene Bearer-Historie und prüft die Obergrenze von 32 in derselben Transaktion.
+
+### S1.4 umgesetzte Rechte
+
+`stadtconnect_owner` besitzt die beiden Treffens- und Teilnahmetabellen. `stadtconnect_app` liest aus `meetups` die für Filter, Projektion und Host-Join benötigten Spalten. Auf `participations` hat die App nur `SELECT (meetup_id)` für die Zählung. Der App-Rolle fehlen Schreibrechte auf beiden Tabellen. Die bestehenden Quotenrechte decken die neuen Gast-Scopes ab.
 
 ### Rechteentwurf für die Folgepakete
 

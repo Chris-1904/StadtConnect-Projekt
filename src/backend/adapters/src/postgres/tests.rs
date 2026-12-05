@@ -121,7 +121,15 @@ async fn postgres_migration_seed_and_places_api() {
             .unwrap();
     assert_eq!(
         migrations,
-        [(1, true), (2, true), (3, true), (4, true), (5, true)]
+        [
+            (1, true),
+            (2, true),
+            (3, true),
+            (4, true),
+            (5, true),
+            (6, true),
+            (7, true)
+        ]
     );
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT tablename::text FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -133,6 +141,8 @@ async fn postgres_migration_seed_and_places_api() {
         tables,
         [
             "_sqlx_migrations",
+            "meetups",
+            "participations",
             "places",
             "rate_limit_buckets",
             "session_access_tokens",
@@ -226,14 +236,14 @@ async fn postgres_migration_seed_and_places_api() {
     );
 }
 
-async fn admin_pool(url: &str) -> PgPool {
+pub(super) async fn admin_pool(url: &str) -> PgPool {
     PgPoolOptions::new()
         .connect_with(options(url).unwrap())
         .await
         .unwrap()
 }
 
-fn role_url(url: &str, user: &str, password: &str) -> String {
+pub(super) fn role_url(url: &str, user: &str, password: &str) -> String {
     let (scheme, address) = url.split_once("://").unwrap();
     let (_, address) = address.split_once('@').unwrap();
     format!("{scheme}://{user}:{password}@{address}")

@@ -8,7 +8,7 @@ edition = "2024"
 
 [workspace.dependencies]
 argon2 = { version = "0.5.3", features = ["std", "zeroize"] }
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
 chrono-tz = "0.10"
 hmac = "0.12"

@@ -1,6 +1,6 @@
 # S1 · Entwurf des REST-Vertrags
 
-Dieser Vertragsentwurf beschreibt geplante Operationen und den S1-Rahmen. Für Registrierung, Login, Restore und Logout gilt der Ist-Vertrag. Die zugehörige [OpenAPI-Datei](openapi.yaml) verwendet einen reservierten Beispielhost. Je Paket kommen die tatsächlich umgesetzten Operationen und Vertragstests in den [Ist-Vertrag](../../current/openapi.yaml). `GET/HEAD /api/places` bleibt die kompatible Quelle für die Ortsauswahl. Alle Gastoperationen sind bis zur Betriebsfreigabe nur innerhalb des geschlossenen Stacks erreichbar. [OpenAPI 3.1.2](https://spec.openapis.org/oas/v3.1.2.html)
+Dieser Vertragsentwurf beschreibt geplante Operationen und den S1-Rahmen. Für Registrierung, Login, Restore, Logout und die öffentlichen Treffensabfragen gilt der Ist-Vertrag. Die zugehörige [OpenAPI-Datei](openapi.yaml) verwendet einen reservierten Beispielhost. Je Paket kommen die tatsächlich umgesetzten Operationen und Vertragstests in den [Ist-Vertrag](../../current/openapi.yaml). `GET/HEAD /api/places` bleibt die kompatible Quelle für die Ortsauswahl. Alle Gastoperationen sind bis zur Betriebsfreigabe nur innerhalb des geschlossenen Stacks erreichbar. [OpenAPI 3.1.2](https://spec.openapis.org/oas/v3.1.2.html)
 
 ## Konventionen
 
@@ -17,8 +17,8 @@ Dieser Vertragsentwurf beschreibt geplante Operationen und den S1-Rahmen. Für R
 | `POST /api/auth/login` | Gast mit Origin und Intent-Header. JSON mit `email`, `password`. | 200 · Private Konto- und Sitzungsdaten und Bearer im JSON. Restore-Geheimnis in `Set-Cookie`. | FR-19 · S1.3 umgesetzt |
 | `POST /api/auth/session/restore` | HttpOnly-Restore-Cookie, Origin und Intent-Header. Ohne Body. | 200 · Neuer Bearer mit privatem Sitzungszustand. Die Session-ID und das endgültige Sitzungsende bleiben gleich. | FR-19 · S1.3 umgesetzt |
 | `POST /api/auth/logout` | Bearer, Origin und Intent-Header. Ohne Body. | 204 · Diese Sitzung samt aller zugehörigen Bearer widerrufen. | FR-19 · S1.3 umgesetzt |
-| `GET/HEAD /api/meetups` | Gast. Optionale Filter und Pagination. | 200 · Öffentliche Liste mit `items` und `nextCursor`. Keine Treffer ergeben ein leeres Array und `nextCursor: null`. | FR-01/02 · S1.4 |
-| `GET/HEAD /api/meetups/{id}` | Gast. UUID im Pfad. | 200 · Öffentliches Treffendetail. Der Entwurf lässt ein bereits begonnenes Treffen über seine ID lesbar. | FR-03 · S1.4 |
+| `GET/HEAD /api/meetups` | Gast. Optionale Filter und Pagination. | 200 · Öffentliche Liste mit `items` und `nextCursor`. Keine Treffer ergeben ein leeres Array und `nextCursor: null`. | FR-01/02 · S1.4 umgesetzt |
+| `GET/HEAD /api/meetups/{id}` | Gast. UUID im Pfad. | 200 · Öffentliches Treffendetail. Ein bereits begonnenes Treffen bleibt über seine ID lesbar. | FR-03 · S1.4 umgesetzt |
 | `POST /api/meetups` | Bearer. JSON für ein Sport- oder Lerntreffen. Host aus der Sitzung. | 201 · Öffentliches Treffendetail, `Location: /api/meetups/{id}`. Freie Plätze entsprechen anfangs Kapazität minus eins. | FR-07/14 · S1.5 |
 | `POST /api/meetups/{id}/participants` | Bearer. UUID im Pfad, ohne Body. | 201 · Eigener Teilnahmestatus, `Location: /api/meetups/{id}/participants/me`. | FR-04 · S1.6 |
 | `DELETE /api/meetups/{id}/participants/me` | Bearer. UUID im Pfad, ohne Body. | 204 · Eigene Teilnahme gelöscht. Bei einem zukünftigen Treffen vor Beginn liefert erneuter Rückzug ohne bestehende Teilnahme ebenfalls 204. | FR-05 · S1.6 |
@@ -28,9 +28,9 @@ Gemeinsamer Origin-/Intent-Header und Cookie-Attribute sind im [Sicherheitsentwu
 
 ### Trefferliste
 
-`type=sport|study`, `category` als exakter Katalogkategorienwert und `district=Lindenhof|Neckarau|Rheinau` werden per UND kombiniert. `date` ist ein lokaler Kalendertag. `today=true` wählt den heutigen Berliner Kalendertag, `today=false` entspricht dem ausgelassenen Parameter. Im Entwurf ergeben `today=true` und ein Datum, das diesem Tag widerspricht, 400. Das identische Datum ist zulässig. Die Uhr wird pro Anfrage einmal ausgewertet. Für jedes Treffenelement gilt `startsAt > jetzt`, auch beim Heute-Filter. Bezirksfilter verwenden den Bezirk des Katalogorts.
+`type=sport|study`, `category` als exakter Katalogkategorienwert und `district=Lindenhof|Neckarau|Rheinau` werden per UND kombiniert. `date` ist ein lokaler Kalendertag. `today=true` wählt den heutigen Berliner Kalendertag, `today=false` entspricht dem ausgelassenen Parameter. `today=true` und ein Datum, das diesem Tag widerspricht, 400. Das identische Datum ist zulässig. Die Uhr wird pro Anfrage einmal ausgewertet. Für jedes Treffenelement gilt `startsAt > jetzt`, auch beim Heute-Filter. Bezirksfilter verwenden den Bezirk des Katalogorts.
 
-Sortierung ist aufsteigend nach `startsAt`, dann nach `id`. Der Entwurf verwendet Keyset-Pagination mit `limit` (1–100, Standard 50) und einem opaken, größenbegrenzten `cursor` aus dem letzten ausgegebenen Sortierschlüssel. Der Server validiert das dekodierte Format und bindet Werte parametrisiert. Der Client verwendet denselben Filtersatz und setzt bei jeder Filteränderung den Cursor zurück. Seiten sind einzelne Snapshots. Die Termine und freien Plätze können sich zwischen Abrufen ändern.
+Sortierung ist aufsteigend nach `startsAt`, dann nach `id`. Die Liste verwendet Keyset-Pagination mit `limit` (1–100, Standard 50) und einem opaken, größenbegrenzten `cursor` aus dem letzten ausgegebenen Sortierschlüssel. Der Server validiert das dekodierte Format und bindet Werte parametrisiert. Der Client verwendet denselben Filtersatz und setzt bei jeder Filteränderung den Cursor zurück. Seiten sind einzelne Snapshots. Die Termine und freien Plätze können sich zwischen Abrufen ändern.
 
 ### Anlage und Felder
 

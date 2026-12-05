@@ -18,10 +18,15 @@ use stadtconnect_core::{
 
 mod accounts;
 mod init;
+mod meetups;
 mod rate_limits;
 mod sessions;
 pub use accounts::PostgresAccounts;
 pub use init::{migrate, provision};
+pub use meetups::PostgresMeetups;
+#[cfg(test)]
+#[path = "meetups/tests.rs"]
+mod meetup_tests;
 pub use rate_limits::{PostgresRateLimiter, RegistrationLimits, SessionLimits, clean_expired};
 pub use sessions::{PostgresSessions, clean_expired_sessions};
 

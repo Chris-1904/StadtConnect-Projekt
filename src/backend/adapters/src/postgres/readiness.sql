@@ -43,4 +43,14 @@ SELECT current_user = 'stadtconnect_app'
         WHERE conrelid = 'public.users'::regclass
         AND conname = 'users_email_normalized_key' AND contype = 'u'
     )
+    AND (SELECT count(*) FROM (SELECT id, host_id, place_id, kind, category, title, description,
+        starts_at, ends_at, meeting_point, max_participants, level, topic FROM public.meetups LIMIT 0) m) = 0
+    AND (SELECT count(*) FROM (SELECT meetup_id FROM public.participations LIMIT 0) p) = 0
+    AND NOT has_any_column_privilege('public.meetups', 'INSERT, UPDATE')
+    AND NOT has_any_column_privilege('public.participations', 'INSERT, UPDATE')
+    AND NOT has_table_privilege('public.meetups', 'DELETE, TRUNCATE')
+    AND NOT has_table_privilege('public.participations', 'DELETE, TRUNCATE')
+    AND NOT has_column_privilege('public.meetups', 'created_at', 'SELECT')
+    AND NOT has_column_privilege('public.participations', 'user_id', 'SELECT')
+    AND NOT has_column_privilege('public.participations', 'joined_at', 'SELECT')
     AND (SELECT count(*) FROM public.places) = 25

@@ -273,6 +273,8 @@ pub(super) fn private_response(mut response: Response) -> Response {
 pub(super) enum Problem {
     Malformed,
     Validation(&'static str, &'static str, &'static str),
+    QueryValidation(&'static str),
+    MeetupNotFound,
     Csrf,
     NotFound,
     Method,
@@ -294,9 +296,12 @@ impl Problem {
     pub(super) fn respond(self, request_id: &str) -> Response {
         let (status, code, title) = match &self {
             Self::Malformed => (400, "MALFORMED_REQUEST", "Ungültige Anfrage"),
-            Self::Validation(..) => (400, "VALIDATION_FAILED", "Ungültige Eingabe"),
+            Self::Validation(..) | Self::QueryValidation(_) => {
+                (400, "VALIDATION_FAILED", "Ungültige Eingabe")
+            }
             Self::Csrf => (403, "CSRF_REJECTED", "Anfrage abgelehnt"),
             Self::NotFound => (404, "NOT_FOUND", "Ressource nicht gefunden"),
+            Self::MeetupNotFound => (404, "MEETUP_NOT_FOUND", "Treffen nicht gefunden"),
             Self::Method => (405, "METHOD_NOT_ALLOWED", "Methode nicht erlaubt"),
             Self::Conflict => (409, "EMAIL_ALREADY_REGISTERED", "Registrierungskonflikt"),
             Self::TooLarge => (413, "PAYLOAD_TOO_LARGE", "Anfrage zu groß"),
@@ -330,6 +335,12 @@ impl Problem {
         if let Self::Validation(field, code, message) = self {
             body["errors"] =
                 json!([{"location": "body", "field": field, "code": code, "message": message}]);
+        }
+        if let Self::QueryValidation(field) = self {
+            body["errors"] = json!([{
+                "location": "query", "field": field, "code": "INVALID_VALUE",
+                "message": "Der Filterwert ist ungültig."
+            }]);
         }
         let mut response = private_response(
             (

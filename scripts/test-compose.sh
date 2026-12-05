@@ -2,8 +2,8 @@
 set -eu
 
 case "${1:-}" in
-    integration|e2e|auth) suite=$1 ;;
-    *) printf 'Aufruf: %s integration|e2e|auth\n' "$0" >&2; exit 2 ;;
+    integration|e2e|auth|meetups) suite=$1 ;;
+    *) printf 'Aufruf: %s integration|e2e|auth|meetups\n' "$0" >&2; exit 2 ;;
 esac
 
 cd "$(dirname "$0")/.."
@@ -33,7 +33,7 @@ export POSTGRES_TEST_PORT=0 STADTCONNECT_FRONTEND_PORT=0
 suffix=$(python3 -c 'from secrets import token_hex; print(token_hex(8))')
 project=stadtconnect-$suite-$suffix
 set -- -f compose.yaml -f scripts/compose.ephemeral.yaml
-if [ "$suite" = integration ]; then
+if [ "$suite" = integration ] || [ "$suite" = meetups ]; then
     set -- "$@" -f compose.test.yaml
 fi
 
@@ -87,6 +87,15 @@ if [ "$suite" = integration ]; then
     STADTCONNECT_TEST_DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@$address/$POSTGRES_DB?sslmode=disable" \
         cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters \
         postgres_migration_seed_and_places_api -- --ignored
+elif [ "$suite" = meetups ]; then
+    compose "$@" up -d --build --wait
+    address=$(compose "$@" port postgres 5432)
+    STADTCONNECT_TEST_DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@$address/$POSTGRES_DB?sslmode=disable" \
+        cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters \
+        postgres_meetup_upgrade_constraints_and_guest_contract -- --ignored
+    address=$(compose "$@" port frontend 8080)
+    python3 scripts/test-meetups.py "http://$address" \
+        docker compose --env-file /dev/null --project-name "$project" "$@"
 elif [ "$suite" = auth ]; then
     compose "$@" up -d --build --wait --scale backend=2
     address=$(compose "$@" port frontend 8080)

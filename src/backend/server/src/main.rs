@@ -8,11 +8,15 @@ use zeroize::Zeroizing;
 use stadtconnect_adapters::{
     crypto::{Argon2id, OpaqueTokens},
     http,
-    postgres::{self, PostgresAccounts, PostgresPlaces, PostgresRateLimiter, PostgresSessions},
+    postgres::{
+        self, PostgresAccounts, PostgresMeetups, PostgresPlaces, PostgresRateLimiter,
+        PostgresSessions,
+    },
 };
 use stadtconnect_core::{
     application::{
-        ListCatalogPlaces, accounts::RegisterUniversityAccount, sessions::AccountSessions,
+        ListCatalogPlaces, accounts::RegisterUniversityAccount, meetups::PublicMeetups,
+        sessions::AccountSessions,
     },
     ports::time::Clock,
 };
@@ -131,7 +135,7 @@ async fn serve() -> io::Result<()> {
         PostgresSessions::new(pool.clone(), limiter.clone()),
         crypto,
         OpaqueTokens,
-        limiter,
+        limiter.clone(),
         auth.domains,
     );
     let cleanup_pool = pool.clone();
@@ -151,7 +155,8 @@ async fn serve() -> io::Result<()> {
             }
         }
     });
-    let app = http::router_with_auth(
+    let meetups = PublicMeetups::new(PostgresMeetups::new(pool.clone()), SystemClock);
+    let app = http::routes_with_auth(
         places,
         move || {
             let pool = pool.clone();
@@ -159,10 +164,12 @@ async fn serve() -> io::Result<()> {
         },
         register,
         sessions,
-        auth.http,
+        auth.http.clone(),
         auth.cookies,
         auth.host,
     );
+
+    let app = http::with_public_meetups(app, meetups, limiter, auth.http);
 
     info!(%address, "StadtConnect-Server lauscht");
     http::serve(listener, app)

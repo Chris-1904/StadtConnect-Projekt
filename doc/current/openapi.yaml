@@ -47,7 +47,7 @@ paths:
     get:
       operationId: getReadiness
       summary: Datenbankbezogene Readiness des Backends prüfen
-      description: Nach Provisioning und Migration prüft das Backend App-Rolle, Rechte, Registrierungsschema und vollständigen Katalog. Die gesamte Prüfung hat ein Zeitlimit von drei Sekunden.
+      description: Nach Provisioning und Migration prüft das Backend App-Rolle, Rechte, das Konto-, Sitzungs- und Treffensschema sowie den vollständigen Katalog. Die gesamte Prüfung hat ein Zeitlimit von drei Sekunden.
       responses:
         '200':
           description: Die Datenbankabfrage war erfolgreich.
@@ -369,6 +369,137 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/meetups:
+    get:
+      operationId: listMeetups
+      summary: Kommende Treffen auflisten
+      description: Filter gelten gemeinsam. Startgleichheit zählt als begonnen. Ausgebuchte zukünftige Treffen bleiben sichtbar. Die Sortierung ist aufsteigend nach Startzeit und UUID.
+      tags:
+        - Treffen
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TypeFilter'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/DistrictFilter'
+        - $ref: '#/components/parameters/DateFilter'
+        - $ref: '#/components/parameters/TodayFilter'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Öffentliche Trefferseite
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    head:
+      operationId: headMeetups
+      summary: Status der Treffenübersicht abrufen
+      tags:
+        - Treffen
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TypeFilter'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/DistrictFilter'
+        - $ref: '#/components/parameters/DateFilter'
+        - $ref: '#/components/parameters/TodayFilter'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Öffentliche Trefferseite
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+        '400':
+          $ref: '#/components/responses/BadRequestHead'
+        '429':
+          $ref: '#/components/responses/RateLimitedHead'
+        '500':
+          $ref: '#/components/responses/InternalErrorHead'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableHead'
+  /api/meetups/{id}:
+    parameters:
+      - $ref: '#/components/parameters/MeetupId'
+    get:
+      operationId: getMeetup
+      summary: Treffendetails abrufen
+      description: Bereits begonnene Treffen bleiben über ihre ID lesbar. Zusätzliche Query-Parameter sind ungültig.
+      tags:
+        - Treffen
+      security: []
+      responses:
+        '200':
+          description: Öffentliches Treffendetail
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/MeetupNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    head:
+      operationId: headMeetup
+      summary: Status der Treffendetails abrufen
+      tags:
+        - Treffen
+      security: []
+      responses:
+        '200':
+          description: Öffentliches Treffendetail
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+        '400':
+          $ref: '#/components/responses/BadRequestHead'
+        '404':
+          $ref: '#/components/responses/MeetupNotFoundHead'
+        '429':
+          $ref: '#/components/responses/RateLimitedHead'
+        '500':
+          $ref: '#/components/responses/InternalErrorHead'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableHead'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -386,6 +517,42 @@ components:
       name: stadtconnect_dev_restore
       description: Separater Cookie-Name ausschließlich für den expliziten lokalen HTTP-Loopback-Modus.
   parameters:
+    MeetupId:
+      name: id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Uuid'}
+    TypeFilter:
+      name: type
+      in: query
+      schema: {$ref: '#/components/schemas/Kind'}
+    CategoryFilter:
+      name: category
+      in: query
+      schema: {$ref: '#/components/schemas/Category'}
+    DistrictFilter:
+      name: district
+      in: query
+      schema: {$ref: '#/components/schemas/District'}
+    DateFilter:
+      name: date
+      in: query
+      description: Lokaler Kalendertag in Europe/Berlin.
+      schema: {$ref: '#/components/schemas/CalendarDate'}
+    TodayFilter:
+      name: today
+      in: query
+      description: Heutiger Berliner Tag. Ein abweichendes zusätzliches Datum ist ungültig.
+      schema: {type: boolean, default: false}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+    Cursor:
+      name: cursor
+      in: query
+      description: nextCursor der vorherigen Seite mit demselben Filtersatz.
+      schema: {$ref: '#/components/schemas/CursorValue'}
     Origin:
       name: Origin
       in: header
@@ -434,6 +601,95 @@ components:
       required: true
       schema: {const: no-referrer}
   schemas:
+    Kind: {type: string, enum: [sport, study]}
+    Category:
+      type: string
+      enum: [BMX-Anlagen, Basketballplätze, Bibliotheken, Calisthenics-Anlagen, Fußballplätze / Bolzplätze, Laufbahnen, Skateparks, Tischtennisplatten]
+    District: {type: string, enum: [Lindenhof, Neckarau, Rheinau]}
+    Level: {type: string, enum: [all, beginner, advanced]}
+    Title: {type: string, minLength: 1, maxLength: 90}
+    Description: {type: string, minLength: 1, maxLength: 800}
+    MeetingPoint: {type: string, minLength: 1, maxLength: 180}
+    Topic: {type: string, minLength: 1, maxLength: 100}
+    PlaceId: {type: string, minLength: 1, maxLength: 128}
+    PlaceSummary:
+      type: object
+      required: [id, name, district]
+      properties:
+        id: {$ref: '#/components/schemas/PlaceId'}
+        name: {type: string, minLength: 1}
+        district: {$ref: '#/components/schemas/District'}
+      additionalProperties: false
+    Capacity: {type: integer, minimum: 2, maximum: 50}
+    NullableInstant:
+      anyOf:
+        - {$ref: '#/components/schemas/UtcInstant'}
+        - {type: 'null'}
+    CursorValue: {type: string, minLength: 1, maxLength: 192, pattern: '^[A-Za-z0-9_-]+$'}
+    MeetupSummaryFields:
+      type: object
+      required: [id, kind, category, title, place, startsAt, endsAt, maxParticipants, availablePlaces]
+      properties:
+        id: {$ref: '#/components/schemas/Uuid'}
+        kind: {$ref: '#/components/schemas/Kind'}
+        category: {$ref: '#/components/schemas/Category'}
+        title: {$ref: '#/components/schemas/Title'}
+        place: {$ref: '#/components/schemas/PlaceSummary'}
+        startsAt: {$ref: '#/components/schemas/UtcInstant'}
+        endsAt: {$ref: '#/components/schemas/NullableInstant'}
+        maxParticipants: {$ref: '#/components/schemas/Capacity'}
+        availablePlaces: {type: integer, minimum: 0, maximum: 49}
+    MeetupSummary:
+      $ref: '#/components/schemas/MeetupSummaryFields'
+      unevaluatedProperties: false
+    MeetupDetail:
+      $ref: '#/components/schemas/MeetupSummaryFields'
+      required: [description, meetingPoint, host, level, topic]
+      properties:
+        description:
+          anyOf:
+            - {$ref: '#/components/schemas/Description'}
+            - {type: 'null'}
+        meetingPoint: {$ref: '#/components/schemas/MeetingPoint'}
+        host:
+          type: object
+          required: [displayName]
+          properties:
+            displayName: {$ref: '#/components/schemas/DisplayName'}
+          additionalProperties: false
+        level:
+          anyOf:
+            - {$ref: '#/components/schemas/Level'}
+            - {type: 'null'}
+        topic:
+          anyOf:
+            - {$ref: '#/components/schemas/Topic'}
+            - {type: 'null'}
+      oneOf:
+        - properties:
+            kind: {const: sport}
+            category: {not: {const: Bibliotheken}}
+            level: {$ref: '#/components/schemas/Level'}
+            topic: {type: 'null'}
+        - properties:
+            kind: {const: study}
+            category: {const: Bibliotheken}
+            level: {type: 'null'}
+            topic: {$ref: '#/components/schemas/Topic'}
+      unevaluatedProperties: false
+    MeetupList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/MeetupSummary'}
+        nextCursor:
+          anyOf:
+            - {$ref: '#/components/schemas/CursorValue'}
+            - {type: 'null'}
+      additionalProperties: false
     Uuid:
       type: string
       format: uuid
@@ -507,13 +763,13 @@ components:
       type: object
       required: [location, field, code, message]
       properties:
-        location: {const: body}
+        location: {enum: [body, query]}
         field:
           type: string
           description: JSON Pointer relativ zur angegebenen Eingabequelle.
           pattern: '^(/([^~/]|~[01])*)*$'
         code:
-          enum: [REQUIRED, INVALID_FORMAT, OUT_OF_RANGE, EMAIL_DOMAIN_NOT_ALLOWED, BIRTH_DATE_IN_FUTURE, MINIMUM_AGE_NOT_MET, PASSWORD_LENGTH_INVALID]
+          enum: [REQUIRED, INVALID_FORMAT, OUT_OF_RANGE, EMAIL_DOMAIN_NOT_ALLOWED, BIRTH_DATE_IN_FUTURE, MINIMUM_AGE_NOT_MET, PASSWORD_LENGTH_INVALID, INVALID_VALUE]
         message: {type: string}
       additionalProperties: false
     Problem:
@@ -629,6 +885,72 @@ components:
         coordinates: { type: array }
 
   responses:
+    MeetupNotFound:
+      description: Treffen unbekannt
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 404
+              code:
+                enum:
+                  - MEETUP_NOT_FOUND
+    BadRequestHead:
+      description: Ungültige Anfrage
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+    RateLimitedHead:
+      description: Anfragelimit erreicht
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+    InternalErrorHead:
+      description: Interner Fehler
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+    ServiceUnavailableHead:
+      description: Vorübergehend nicht verfügbar
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+    MeetupNotFoundHead:
+      description: Treffen unbekannt
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
     BadRequest:
       description: Ungültige Anfrage
       headers:

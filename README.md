@@ -207,6 +207,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory StadtConnect
 | `make unit-tests` | Misst Core-Unit-Coverage mit 80-Prozent-Grenze und startet die regulären Cargo-, Node.js- und Python-Tests. |
 | `make coverage` | Misst gezielt die Backend-Geschäftslogik und erzeugt HTML und LLVM-JSON unter `coverage/backend-unit/`. |
 | `make integration-tests` | Prüft PostgreSQL-Upgrades, Neuinstallation, Rollen, Katalog, Registrierung sowie Sitzungsgrenzen, Ablauf und Widerruf in flüchtigen Datenbanken. |
+| `make meetup-tests` | Gezielte Gastansichten-Prüfung mit isoliertem PostgreSQL und HTTP über Compose. |
 | `make auth-e2e-tests` | Prüft Login, Restore und Logout mit zwei Backends, PostgreSQL, Nginx und Chromium über Loopback-HTTP und HTTPS. |
 | `make compose-e2e-tests` | Gezielter Smoke-Test für Browser, Proxy, Registrierung über zwei Backends und DB-Wiederanlauf. |
 | `make e2e-tests` | Führt die lokalen Playwright-Tests aus und prüft Browser, Logs, Metriken und Healthchecks am Compose-Stack. |
