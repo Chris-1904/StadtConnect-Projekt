@@ -68,30 +68,47 @@ Die Projekt-README beschreibt das Setup für Chromium, die einzelnen Testgruppen
 
 ## Rust-Backend lokal starten und prüfen
 
-Das Backend aus Phase 0.1 startet unabhängig vom Browser-Prototyp. Benötigt werden eine aktuelle stabile Rust-Toolchain mit Cargo, rustfmt und Clippy sowie beim ersten Abhängigkeitsbezug Zugang zu crates.io.
+Das Backend aus Phase 0.2 stellt den Mannheimer Ortskatalog über PostgreSQL und Axum bereit. Für den lokalen Betrieb werden eine aktuelle stabile Rust-Toolchain mit Cargo, rustfmt und Clippy, Docker mit Compose v2 und für den ersten Abhängigkeitsbezug Zugang zu crates.io benötigt.
 
-Den Server aus dem Repository-Stamm starten.
+Die folgenden Bash-/Zsh-Befehle laufen im Repository-Stamm. Das Beispiel erzeugt beim ersten Anlegen des lokalen Datenbank-Volumes ein Passwort mit OpenSSL. Für spätere Starts mit demselben Volume das dazugehörige Passwort wieder in der Umgebung setzen. Bei einer eigenen URL müssen Sonderzeichen im Passwort URL-kodiert sein.
 
 ```sh
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+export DATABASE_URL="postgres://stadtconnect:${POSTGRES_PASSWORD}@127.0.0.1:55432/stadtconnect?sslmode=disable"
+docker compose up -d --wait postgres
 cargo run --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-server
 ```
 
-Der Healthcheck lässt sich in einem zweiten Terminal abrufen.
+Der Backend-Start verbindet sich mit PostgreSQL, führt ausstehende Migrationen aus und ergänzt fehlende Orte aus `StadtConnect/data/catalog.json`. Ein neuer Datenbestand enthält 25 Orte. Hash und Status der angewandten Migrationen führt SQLx in `_sqlx_migrations`. Der HTTP-Listener startet nach erfolgreicher Initialisierung.
+
+Healthcheck und Ortskatalog lassen sich in einem zweiten Terminal abrufen.
 
 ```sh
 curl --fail --show-error --include http://127.0.0.1:8080/health
+curl --fail --show-error http://127.0.0.1:8080/api/places
 ```
 
-Die erwartete Antwort ist `200 OK` mit `{"status":"ok"}` als JSON. Mit `Strg+C` endet der Server.
+`GET /health` antwortet mit `200 OK` und `{"status":"ok"}`. `GET /api/places` antwortet mit einem JSON-Array in aufsteigender ID-Reihenfolge. Bei einem Datenbankausfall im laufenden Betrieb liefert der Ortsendpunkt `503` mit `{"error":"places_unavailable"}`. Der prozessbezogene Healthcheck bleibt erreichbar.
+
+Mit `Strg+C` den Backend-Prozess beenden. Im Terminal mit den gesetzten Compose-Variablen die Datenbank stoppen. Das benannte Volume bewahrt den Datenbestand.
+
+```sh
+docker compose stop postgres
+```
 
 | Umgebungsvariable | Standardwert | Zulässige Werte |
 |---|---|---|
+| `DATABASE_URL` | Pflichtangabe | PostgreSQL-Verbindungs-URL für das Rust-Backend |
 | `STADTCONNECT_HOST` | `127.0.0.1` | IPv4- oder IPv6-Adresse, z. B. `::1` |
 | `STADTCONNECT_PORT` | `8080` | Portnummer von `1` bis `65535` |
+| `POSTGRES_PASSWORD` | Pflichtangabe | Lokales PostgreSQL-Passwort für Compose |
+| `POSTGRES_USER` | `stadtconnect` | Initialer Datenbankbenutzer für Compose |
+| `POSTGRES_DB` | `stadtconnect` | Initiale Datenbank für Compose |
+| `POSTGRES_PORT` | `55432` | An `127.0.0.1` veröffentlichter Host-Port für PostgreSQL |
 
-Der Standard bindet nur an die lokale IPv4-Loopback-Adresse. Bei ungültigen Werten bricht der Serverstart mit einer Fehlermeldung ab. Ein alternativer Port lässt sich beispielsweise mit `STADTCONNECT_PORT=8081` vor dem Startbefehl (Bash/Zsh) oder mit `$env:STADTCONNECT_PORT = '8081'` (PowerShell) setzen.
+Ein alternativer Compose-Port muss auch in `DATABASE_URL` stehen. Bei fehlender oder fehlerhafter Konfiguration und bei nicht erreichbarer Datenbank bricht der Backend-Start mit einer Fehlermeldung ab. Compose startet PostgreSQL, der Browser-Prototyp und das Rust-Backend werden jeweils separat gestartet.
 
-Die folgenden Befehle prüfen den gesamten Workspace aus dem Repository-Stamm.
+Die folgenden Befehle prüfen den Workspace aus dem Repository-Stamm. Die gewöhnlichen Tests laufen ohne PostgreSQL. Die Startfehlerprüfung öffnet einen lokalen TCP-Socket.
 
 ```sh
 cargo fmt --manifest-path src/backend/Cargo.toml --all --check
@@ -99,6 +116,19 @@ cargo check --locked --manifest-path src/backend/Cargo.toml --workspace --all-ta
 cargo clippy --locked --manifest-path src/backend/Cargo.toml --workspace --all-targets -- -D warnings
 cargo test --locked --manifest-path src/backend/Cargo.toml --workspace
 ```
+
+Den PostgreSQL-Integrationstest mit einem eigenen Compose-Projekt und Host-Port ausführen. Das Beispielpasswort wird einmalig für ein neues Test-Volume erzeugt.
+
+```sh
+export POSTGRES_PORT=55433
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+docker compose -p stadtconnect-phase02-test up -d --wait postgres
+export STADTCONNECT_TEST_DATABASE_URL="postgres://stadtconnect:${POSTGRES_PASSWORD}@127.0.0.1:55433/stadtconnect?sslmode=disable"
+cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters postgres_migration_seed_and_places_api -- --ignored
+docker compose -p stadtconnect-phase02-test stop postgres
+```
+
+Der Test erzeugt für jeden Lauf ein eigenes Schema und entfernt es nach erfolgreicher Prüfung. Er testet die Migration, atomare Befüllung, Parallel- und Wiederholungsimporte und vergleicht die API-Antwort feldweise mit allen 25 Originaldatensätzen.
 
 - [Aktuelle Bausteinsicht](doc/current/README.md)
 - [OpenAPI-Spezifikation](doc/current/openapi.yaml)

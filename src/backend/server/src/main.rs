@@ -2,6 +2,11 @@ mod config;
 
 use std::{io, process::ExitCode};
 
+use stadtconnect_adapters::{
+    http,
+    postgres::{self, PostgresPlaces},
+};
+use stadtconnect_core::application::ListCatalogPlaces;
 use tokio::net::TcpListener;
 
 use config::Config;
@@ -18,7 +23,16 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> io::Result<()> {
-    let address = Config::from_env()?.listen_address;
+    let config = Config::from_env()?;
+    let pool = postgres::connect(&config.database_url)
+        .await
+        .map_err(io::Error::other)?;
+    let inserted = postgres::initialize(&pool)
+        .await
+        .map_err(io::Error::other)?;
+    println!("Ortsmigrationen abgeschlossen, {inserted} Orte neu importiert");
+
+    let address = config.listen_address;
     let listener = TcpListener::bind(address).await.map_err(|error| {
         io::Error::new(
             error.kind(),
@@ -27,5 +41,5 @@ async fn run() -> io::Result<()> {
     })?;
 
     println!("StadtConnect-Server lauscht auf http://{address}");
-    stadtconnect_adapters::http::serve(listener).await
+    http::serve(listener, ListCatalogPlaces::new(PostgresPlaces::new(pool))).await
 }

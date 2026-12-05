@@ -1,0 +1,41 @@
+use std::{
+    net::TcpListener,
+    process::{Command, Output},
+};
+
+fn start_server(database_url: Option<&str>) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_stadtconnect-server"));
+    command
+        .env_remove("DATABASE_URL")
+        .env_remove("STADTCONNECT_HOST")
+        .env_remove("STADTCONNECT_PORT");
+    if let Some(url) = database_url {
+        command.env("DATABASE_URL", url);
+    }
+    command.output().unwrap()
+}
+
+#[test]
+fn refuses_to_start_without_database_configuration() {
+    let output = start_server(None);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("DATABASE_URL muss gesetzt sein"));
+}
+
+#[test]
+fn refuses_to_start_when_database_does_not_respond() {
+    // Dieser lokale Test-Socket nimmt keine PostgreSQL-Verbindungen an.
+    let unresponsive = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!(
+        "postgres://test:phase02-test-only@{}/test",
+        unresponsive.local_addr().unwrap()
+    );
+    let output = start_server(Some(&url));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("Verbindung zu PostgreSQL konnte nicht hergestellt werden"));
+    assert!(!error.contains("phase02-test-only"));
+    assert!(!error.contains("postgres://"));
+}

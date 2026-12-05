@@ -5,4 +5,5 @@ edition.workspace = true
 
 [dependencies]
 stadtconnect-adapters = { path = "../adapters" }
+stadtconnect-core = { path = "../core" }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
