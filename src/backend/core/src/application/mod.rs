@@ -22,43 +22,4 @@ impl<R: PlaceRepository> ListPlaces for ListCatalogPlaces<R> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct EmptyCatalog;
-
-    impl PlaceRepository for EmptyCatalog {
-        async fn find_all(&self) -> Result<Vec<Place>, PlaceReadError> {
-            Ok(Vec::new())
-        }
-    }
-
-    struct UnavailableCatalog;
-
-    impl PlaceRepository for UnavailableCatalog {
-        async fn find_all(&self) -> Result<Vec<Place>, PlaceReadError> {
-            Err(PlaceReadError::Unavailable)
-        }
-    }
-
-    #[tokio::test]
-    async fn returns_an_empty_catalog() {
-        assert!(
-            ListCatalogPlaces::new(EmptyCatalog)
-                .list_places()
-                .await
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[tokio::test]
-    async fn propagates_repository_failure() {
-        assert_eq!(
-            ListCatalogPlaces::new(UnavailableCatalog)
-                .list_places()
-                .await,
-            Err(PlaceReadError::Unavailable)
-        );
-    }
-}
+mod tests;

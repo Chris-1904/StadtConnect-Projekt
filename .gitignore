@@ -4,6 +4,8 @@ node_modules/
 playwright-report/
 test-results/
 coverage/
+*.profraw
+*.profdata
 npm-debug.log*
 
 # Rust-Build und lokaler Cargo-Cache

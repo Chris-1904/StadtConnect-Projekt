@@ -7,6 +7,10 @@ COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 
+# Das Binary bleibt auch mit dem benutzerspezifischen CARGO_HOME im PATH.
+RUN rustup component add llvm-tools-preview \
+    && cargo install --locked --root /usr/local cargo-llvm-cov --version 0.9.3
+
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 COPY StadtConnect/package.json StadtConnect/package-lock.json /tmp/stadtconnect-browser/
 

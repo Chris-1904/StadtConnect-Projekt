@@ -1,8 +1,8 @@
 # StadtConnect Mannheim – Zielarchitektur
 
-Stand: 04.12.2026 · Zusammengeführte Zielarchitektur · arc42 (Abschnitte 2, 5, 6, 7, 8, 9, 11)
+Stand Phase 0.6 · Zusammengeführte Zielarchitektur · arc42 (Abschnitte 2, 5, 6, 7, 8, 9, 11)
 
-Diese Dokumentation beschreibt den angestrebten Zustand, nicht den vorhandenen Browser-Prototyp. S1 ist das MVP; S2–S8 sind geplante Erweiterungen. Grundlage: [funktionale Anforderungen](../../requirements/functional-requirements.md), [Use Cases](../../requirements/use-cases.puml), [Vertical Slices](../../plan/slices.md), [Harness](../../AGENTS.md) und Vorlesungen 06–09 (Boundary Conditions).
+Diese Dokumentation beschreibt den angestrebten Zustand und hält entschiedene Grundlagen der Foundation fest. S1 ist das MVP; S2–S8 sind geplante Erweiterungen. Grundlage: [funktionale Anforderungen](../../requirements/functional-requirements.md), [Use Cases](../../requirements/use-cases.puml), [Vertical Slices](../../plan/slices.md), [Harness](../../AGENTS.md) und Vorlesungen 06–09 (Boundary Conditions).
 
 - [2. Randbedingungen](02-constraints.md)
 - [5. Bausteinsicht](05-building-block-view.md)
@@ -12,4 +12,4 @@ Diese Dokumentation beschreibt den angestrebten Zustand, nicht den vorhandenen B
 - [8. Querschnittliche Konzepte](08-crosscutting-concepts.md)
 - [11. Risiken und technische Schulden](11-risks.md)
 
-Grundlage ist die Interactive Creation (#39), ergänzt um API-Verträge, Workspace-Struktur, Datenmodell, Testkonzepte und Risiken aus der Single-Prompt-Version (#37). Widersprüche wurden zugunsten der Boundary Conditions aufgelöst. Alle neuen technischen Details sind Zielentwürfe, keine Implementierungsnachweise.
+Grundlage ist die Interactive Creation (#39), ergänzt um API-Verträge, Workspace-Struktur, Datenmodell, Testkonzepte und Risiken aus der Single-Prompt-Version (#37). Widersprüche wurden zugunsten der Boundary Conditions aufgelöst. Der [Soll-Ist-Abgleich](../current/target-comparison.md) verweist auf die implementierten Bausteine und die offenen Zielentwürfe.

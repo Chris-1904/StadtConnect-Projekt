@@ -17,13 +17,16 @@
 
 Verwende Docker Engine unter Linux oder Docker Desktop mit Linux-Containern unter macOS beziehungsweise Windows mit WSL 2. Dein Host-Benutzer braucht Zugriff auf diese Docker-Installation. Die Image-Definition unterstützt AMD64 und ARM64. Öffne das Repository in VS Code mit der Erweiterung Dev Containers und wähle **Dev Containers: Reopen in Container**. Unter Windows das Repository aus einem WSL-2-Workspace öffnen. Beim ersten Start baut der Editor das Entwicklungsimage und installiert die Frontend-Testabhängigkeiten mit `npm ci`. Nach Änderungen an Image-Definition oder npm-Lockdatei den Container neu bauen.
 
-Das Image verwendet Debian 13, Rust und Cargo 1.100.1 mit rustfmt 1.11.0 und Clippy 0.1.100 sowie Node.js 24.22.2 mit npm 11.19.1. Python 3.13.5, Git 2.47.3, GNU Make 4.4.1, OpenSSL und die Browserbibliotheken stammen aus einem festen Debian-Paketstand. Docker CLI und der separate Docker Engine-Dienst verwenden 28.5.2 mit Compose v2.40.3 und Buildx 0.29.1. Das Image bringt außerdem das zu Playwright 1.65.2 passende Chromium mit. Die Versionsstände lassen sich im Container prüfen.
+Das Image verwendet Debian 13, Rust und Cargo 1.100.1 mit rustfmt 1.11.0, Clippy 0.1.100, `llvm-tools-preview` (LLVM 23.1.5) und `cargo-llvm-cov` 0.9.3 sowie Node.js 24.22.2 mit npm 11.19.1. Python 3.13.5, Git 2.47.3, GNU Make 4.4.1, OpenSSL und die Browserbibliotheken stammen aus einem festen Debian-Paketstand. Docker CLI und der separate Docker Engine-Dienst verwenden 28.5.2 mit Compose v2.40.3 und Buildx 0.29.1. Das Image bringt außerdem das zu Playwright 1.65.2 passende Chromium mit. Die Versionsstände lassen sich im Container prüfen.
 
 ```sh
 rustc --version
 cargo --version
 rustfmt --version
 cargo clippy --version
+cargo llvm-cov --version
+rustc -Vv
+rustup component list --installed
 node --version
 npm --version
 python3 --version
@@ -38,6 +41,13 @@ Der Editor verbindet sich als Benutzer `vscode`. Die Gruppe `docker-access` (GID
 Der Dev-Container und sein Docker-Dienst teilen sich den Netzwerk-Namespace. Compose-Ports bleiben an dessen Loopback gebunden. Der Editor leitet Port 8000 an den lokalen Browser weiter. Wenn du `STADTCONNECT_FRONTEND_PORT` änderst, leite den gewählten Port im Editor manuell weiter. Docker-Images und benannte Datenbank-Volumes des inneren Dienstes bleiben im separaten Dev-Container-Volume `docker-state`. Derselbe Compose-Projektname auf dem Host und im Dev-Container bezeichnet zwei getrennte Umgebungen. Für bestehende Volumes die dazugehörigen Zugangsdaten beibehalten.
 
 Alternativ kannst du die Befehle auf dem Host ausführen. Dafür benötigst du Docker mit Compose ab v2.24.4, GNU Make, die in der Entwicklungsumgebung verwendete Rust-Toolchain mit rustfmt und Clippy, Node.js (Frontend-Mindestversion 20), npm, Python 3 und OpenSSL. Installiere die Frontend-Abhängigkeiten mit `npm --prefix StadtConnect ci`. Bei fehlendem System-Chromium installiere den Browser mit `npm --prefix StadtConnect run browser:install`. Die Befehle beginnen im Repository-Stamm. [Frontend-Testkonfiguration](StadtConnect/README.md#tests-und-wartung)
+
+Für Coverage auf dem Host installiere das Werkzeug mit den LLVM-Komponenten der aktiven Projekt-Toolchain.
+
+```sh
+rustup component add llvm-tools-preview
+cargo install --locked cargo-llvm-cov --version 0.9.3
+```
 
 ## Vollständigen Stack lokal starten
 
@@ -118,14 +128,17 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory StadtConnect
 | `make logs` | Verfolgt die Ausgabe von Nginx, Axum und PostgreSQL bis `Ctrl+C`. |
 | `make check` | Prüft Rust-Formatierung, alle Cargo-Targets und Clippy mit Warnungen als Fehler. |
 | `make format` | Formatiert den Rust-Workspace mit rustfmt. |
-| `make unit-tests` | Startet die regulären Cargo-Workspace-Tests sowie die bestehenden Node.js- und Python-Testgruppen. |
+| `make unit-tests` | Misst Core-Unit-Coverage mit 80-Prozent-Grenze und startet die regulären Cargo-, Node.js- und Python-Tests. |
+| `make coverage` | Misst gezielt die Backend-Geschäftslogik und erzeugt HTML und LLVM-JSON unter `coverage/backend-unit/`. |
 | `make integration-tests` | Startet eine flüchtige PostgreSQL-Instanz und prüft Migration, Seed, Readiness und API über den bestehenden SQLx-Integrationstest. |
 | `make e2e-tests` | Führt die lokalen Playwright-Tests aus und prüft Browser, Logs, Metriken und Healthchecks am Compose-Stack. |
-| `make test` | Führt die Unit-, Integrations- und End-to-End-Ziele aus. |
+| `make test` | Führt `make check`, Unit-Tests einschließlich Coverage, Integrationstests sowie Browser- und Stack-Tests aus. Ein fehlgeschlagener Schritt ergibt einen von null verschiedenen Exit-Code. |
 
 Die beiden Docker-Testziele erzeugen jeweils einen eigenen Compose-Projektnamen und ein zufälliges Testpasswort. Sie benutzen freie Loopback-Ports und halten die Testdatenbank im Arbeitsspeicher. Nach dem Lauf entfernen sie die Container, Netzwerke und lokal gebauten Image-Tags des Testprojekts. Sie verwenden keine Entwicklungszugangsdaten und löschen keine Docker-Volumes. Für den Compose-Smoke-Test laufen Nginx, Axum und PostgreSQL vollständig. Playwright öffnet Karte und Ortsdetails und ruft die 25 realen Orte über `/api/places` unter derselben Origin ab. Die externen Kartenbilder werden durch Testbilder ersetzt. Die anschließende Betriebsprüfung korreliert HTTP-Antworten und JSON-Logs, prüft Metrikänderungen und pausiert ausschließlich die flüchtige PostgreSQL-Testinstanz, um Ausfall und Wiederherstellung zu prüfen.
 
-Die optionalen Tests gegen externe Live-Dienste laufen separat mit `npm --prefix StadtConnect run test:live`. Testausgaben liegen unter `StadtConnect/tests/artifacts/` und sind von Git ausgeschlossen. Die Coverage-Messung sowie die Ziele `release`, `deploy` und `update` folgen in späteren Phasen.
+Öffne für den Coverage-Bericht `coverage/backend-unit/html/index.html`. Der maschinenlesbare Bericht liegt unter `coverage/backend-unit/llvm-cov.json`. Die Quote zählt ausführbare Zeilen aus den Bibliotheks-Unit-Tests des gesamten produktiven Core. Der Testplan beschreibt den Messbereich, ordnet jede Anforderung den Prüfungen zu und verlinkt die Code-Review-Checkliste. [Testpläne und Qualitätssicherung](testing/README.md)
+
+Die optionalen Tests gegen externe Live-Dienste laufen separat mit `npm --prefix StadtConnect run test:live`. Testausgaben und Coverage-Berichte sind von Git ausgeschlossen. Die Ziele `release`, `deploy` und `update` folgen in späteren Phasen. [Bekannte Fehler](testing/known-issues.md)
 
 [Codex-Arbeitsanweisungen](AGENTS.md) · [Ist-Architektur](doc/current/README.md) · [OpenAPI-Spezifikation](doc/current/openapi.yaml) · [arc42-Zielarchitektur](doc/target/README.md)
 

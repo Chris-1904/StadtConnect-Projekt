@@ -1,6 +1,10 @@
 # 6. Laufzeitsicht
 
-Die folgenden Sequenzen beschreiben geplante Abläufe. API-Pfade sind Vorschläge, keine bereits implementierten Endpunkte. Die konkrete OpenAPI-Spezifikation entsteht mit der Umsetzung.
+Die fachlichen Sequenzen ab Abschnitt 6.1 beschreiben geplante Abläufe. Die vorgeschlagenen API-Pfade werden mit der Umsetzung in OpenAPI konkretisiert.
+
+## Backend-Start und Betriebsprüfungen
+
+Der Server liest die Umgebung, baut einen SQLx-Pool auf, wendet Migrationen mit SQLx-Sperre an und ergänzt fehlende Seed-Orte in einem atomaren Insert. Der HTTP-Listener startet nach erfolgreicher Initialisierung. Im Betrieb prüft `/health` allein den Listener. `/ready` fragt die Datenbank ab und meldet bei Fehler oder Zeitüberschreitung `503`. Axum korreliert Antworten und strukturierte Logs über serverseitig erzeugte Request-IDs. [Implementierte Laufzeit](../current/README.md#initialisierung-und-laufzeit)
 
 ## 6.1 Registrierung und Anmeldung (FR-18, FR-19; S1)
 
@@ -14,7 +18,7 @@ sequenceDiagram
     U->>F: Registrierungsdaten eingeben
     F->>A: POST /api/auth/register
     A->>C: Registrierung anfordern
-    C->>C: Alter, E-Mail und Passwort prüfen
+    C->>C: Alter, Hochschul-Domäne und Passwort prüfen
     C->>D: Konto mit Passwort-Hash speichern
     D-->>C: Konto gespeichert / Konflikt
     C-->>A: Ergebnis

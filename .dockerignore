@@ -16,6 +16,8 @@
 **/playwright-report
 **/test-results
 **/coverage
+**/*.profraw
+**/*.profdata
 **/*PRUEFBERICHT.md
 **/*.log
 **/*.tmp

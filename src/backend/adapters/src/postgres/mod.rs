@@ -1,13 +1,13 @@
 //! PostgreSQL-Adapter für den Ortskatalog und seine Initialisierung.
 
-use std::{collections::HashSet, fmt, time::Duration};
+use std::{fmt, time::Duration};
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions, types::Json};
 use stadtconnect_core::{
-    domain::{Place, PlaceSource},
+    domain::{Place, PlaceSource, is_valid_initial_catalog},
     ports::{PlaceReadError, PlaceRepository},
 };
 
@@ -79,13 +79,8 @@ struct SeedPlace<'a> {
 
 fn validate_seed(catalog: &str) -> Result<(), InitError> {
     let catalog: SeedCatalog<'_> = serde_json::from_str(catalog).map_err(|_| InitError::Catalog)?;
-    let mut ids = HashSet::new();
     if catalog.schema_version != 1
-        || catalog.items.len() != 25
-        || !catalog
-            .items
-            .iter()
-            .all(|place| place.real && ids.insert(place.id))
+        || !is_valid_initial_catalog(catalog.items.iter().map(|place| (place.id, place.real)))
     {
         return Err(InitError::Catalog);
     }

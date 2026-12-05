@@ -16,8 +16,9 @@
 ## Tests und Review
 
 - Teste jede Änderung. Verwende `make check` und die passenden Ziele aus [der README](README.md#make-befehle). Führe für Änderungen über mehrere Schichten die davon betroffenen Prüfungen bis zum Browser aus. Schwäche Tests nie ab, um Fehler zu verdecken. Dokumentiere Fehlschläge und ausgefallene Prüfungen.
-- Die Backend-Geschäftslogik muss in der dafür vorgesehenen Phase mindestens 80 Prozent Unit-Test-Coverage erreichen. Weise die Abdeckung mit einem Bericht nach, sobald die Messung umgesetzt ist.
-- Prüfe im Review den beauftragten Umfang, die Abhängigkeitsrichtung, den API-Vertrag, Produktivdaten und Zugangsdaten sowie die Testnachweise und den Git-Diff.
+- Die Backend-Geschäftslogik braucht mindestens 80 Prozent Zeilenabdeckung aus Core-Unit-Tests. `make unit-tests` führt das Coverage-Gate aus. HTML- und JSON-Berichte liegen unter `coverage/backend-unit/`. Unit-Testcode gehört für diese Messung in getrennte `tests.rs`-Dateien. Generierte Berichte und Build-Artefakte bleiben außerhalb von Git. [Messbereich und Prüfungen](testing/README.md)
+- Pflege bei funktionalen Änderungen den Bezug zu FR-IDs und zum jeweiligen Slice in der [Testmatrix](testing/requirements.md). Führe für den vollständigen lokalen Testlauf `make test` aus. Externe Live-Tests und bekannte Defekte sind separat dokumentiert.
+- Verwende die [Code-Review-Checkliste](testing/review-checklist.md) für Umfang, Architektur, OpenAPI, Sicherheit, Datenschutz, Fehlerbehandlung, Migrationen, Produktivdaten, Testnachweise, Dokumentation und Git-Diff.
 
 ## Zusammenarbeit
 

@@ -1,12 +1,17 @@
 .DEFAULT_GOAL := help
-.PHONY: help build start stop logs check format unit-tests integration-tests e2e-tests test
+.PHONY: help build start stop logs check format unit-tests coverage rust-tests node-tests python-tests integration-tests e2e-tests browser-tests compose-e2e-tests test
 
 BACKEND := src/backend/Cargo.toml
 CARGO_WORKSPACE := --locked --manifest-path $(BACKEND) --workspace
 FRONTEND := npm --prefix StadtConnect
+COVERAGE_DIR := $(CURDIR)/coverage/backend-unit
+COVERAGE_PACKAGE := --manifest-path $(BACKEND) --locked -p stadtconnect-core
+COVERAGE_REPORT := cargo llvm-cov report $(COVERAGE_PACKAGE)
+COVERAGE_TARGET_DIR := $(if $(CARGO_TARGET_DIR),$(abspath $(CARGO_TARGET_DIR)),$(CURDIR)/src/backend/target)/llvm-cov-core-unit
+BACKEND_MIN_COVERAGE := 80
 
 help:                ## Verfügbare Ziele anzeigen
-	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  make %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  make %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 build:               ## Frontend- und Backend-Images mit Compose bauen
 	docker compose build
@@ -28,16 +33,33 @@ check:               ## Rust-Formatierung, Cargo-Check und Clippy prüfen
 format:              ## Rust-Workspace mit rustfmt formatieren
 	cargo fmt --manifest-path $(BACKEND) --all
 
-unit-tests:          ## Lokale Rust-, Node.js- und Python-Tests ausführen
+unit-tests: coverage rust-tests node-tests python-tests ## Backend-Coverage und lokale Rust-, Node.js- und Python-Tests ausführen
+
+rust-tests:
 	cargo test $(CARGO_WORKSPACE)
+
+node-tests:
 	$(FRONTEND) run test:node
+
+python-tests:
 	$(FRONTEND) run test:python
+
+coverage: export CARGO_LLVM_COV_TARGET_DIR := $(COVERAGE_TARGET_DIR)
+coverage: ## Core-Unit-Tests messen, HTML und JSON exportieren und Mindestabdeckung prüfen
+	cargo llvm-cov $(COVERAGE_PACKAGE) --lib --no-cfg-coverage --html --output-dir "$(COVERAGE_DIR)"
+	$(COVERAGE_REPORT) --json --output-path "$(COVERAGE_DIR)/llvm-cov.json"
+	$(COVERAGE_REPORT) --fail-under-lines $(BACKEND_MIN_COVERAGE) --show-missing-lines
 
 integration-tests:   ## PostgreSQL-Integration in einem temporären Compose-Projekt prüfen
 	sh scripts/test-compose.sh integration
 
-e2e-tests:           ## Lokale Browser-Tests und Compose-Smoke-Test ausführen
+e2e-tests: browser-tests compose-e2e-tests ## Lokale Browser-Tests und Compose-Smoke-Test ausführen
+
+browser-tests:
 	$(FRONTEND) run test:browser
+
+compose-e2e-tests:
 	sh scripts/test-compose.sh e2e
 
-test: unit-tests integration-tests e2e-tests ## Alle lokalen Tests einschließlich Compose ausführen
+test:                ## Alle lokalen Pflichtprüfungen einschließlich make check und Compose ausführen
+	$(MAKE) --keep-going check unit-tests integration-tests e2e-tests

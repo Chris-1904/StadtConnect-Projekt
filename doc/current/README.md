@@ -1,13 +1,17 @@
 # Aktuelle Architektur von StadtConnect Mannheim
 
+Der beschriebene Stand umfasst die Foundation bis Phase 0.6. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
+
 ## Ebene 1 – Systembausteine
 
 ```mermaid
 flowchart LR
-    Browser -->|HTML, CSS, JS| Frontend[Nginx / Frontend]
+    Browser -->|statische Dateien| Frontend[Nginx / Frontend]
     Client[HTTP-Client] -->|REST unter /api/| Frontend
     Frontend -->|HTTP mit unverändertem /api/-Pfad| Backend[Rust-Backend]
     Backend -->|SQLx| DB[(PostgreSQL)]
+    Browser -. Kacheln im Normalbetrieb .-> Carto[CARTO]
+    Browser -. manueller Demo-Abruf .-> Overpass[Overpass]
 ```
 
 Seit Phase 0.3 startet Docker Compose alle drei Systembausteine. Nginx stellt die REST API und den Browser-Prototyp unter derselben Origin bereit. Der Prototyp unter `StadtConnect/` nutzt seine lokalen Daten und Demo-Funktionen. Das Rust-Backend stellt den geprüften Ortskatalog für FR-14 und damit die Auswahlgrundlage für FR-07 im ersten geplanten Vertical Slice bereit. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
@@ -19,18 +23,21 @@ Seit Phase 0.3 startet Docker Compose alle drei Systembausteine. Nginx stellt di
 | Nginx | Liefert das statische Webverzeichnis aus. Verwendet Docker-DNS für den Backend-Dienst, leitet `/api/` mitsamt Präfix weiter und beantwortet `/metrics` mit `404`. |
 | Browser-Prototyp | `index.html`, `styles.css` und `app.js` bilden Navigation, Oberfläche und lokale Demo-Abläufe. |
 | Karte und Ortsdaten | `geo.js`, `place-info.js`, `place-data.js` und `data/catalog.js` liefern Geometrie, Ortsinformationen und Katalogdaten. Leaflet, MarkerCluster und die in der Oberfläche verlinkten Quellenangaben werden lokal ausgeliefert. |
+| Datenpflege | Die Skripte unter `StadtConnect/scripts/` erzeugen und prüfen Katalog- und Zusatzdaten außerhalb des laufenden Compose-Stacks. |
 
 ```mermaid
 flowchart LR
     Server[server] --> HTTP[adapters::http]
-    Server --> Application
+    Server --> Application[core::application / ListCatalogPlaces]
     Server --> Postgres[adapters::postgres]
     HTTP --> In[core::ports / ListPlaces]
     Postgres -->|implementiert| Out[core::ports / PlaceRepository]
-    In -->|implementiert in| Application[core::application / ListCatalogPlaces]
+    Application -. implementiert .-> In
     Application --> Out
-    In --> Domain[core::domain / Place]
+    In --> Domain[core::domain / Place und Katalogregel]
     Out --> Domain
+    Application --> Domain
+    Postgres --> Domain
     Postgres --> DB[(PostgreSQL)]
 ```
 
@@ -40,10 +47,21 @@ flowchart LR
 | `adapters::http` | Setzt den REST-Vertrag mit Axum um, bildet Fachobjekte auf JSON-Antworten ab und übersetzt Fehler in HTTP-Statuscodes. Stellt Liveness, Readiness und Metriken bereit. Die Middleware vergibt Request-IDs und erfasst HTTP-Ereignisse. |
 | `core::ports` | Definiert den eingehenden Port `ListPlaces`, den ausgehenden Leseport `PlaceRepository` und die Fehlerarten des Lesezugriffs. |
 | `core::application` | Der Anwendungsfall `ListCatalogPlaces` liest den Katalog über den Repository-Port. |
-| `core::domain` | Modelliert Ortsidentität, Lage, Kategorien und Herkunft mit `Place` und `PlaceSource`. Quellenabhängige Geometrien und Detailfelder behalten ihre JSON-Struktur. |
-| `adapters::postgres` | Verwaltet SQLx-Pool, Schema und Initialimport. Der Leseadapter lädt Orte aus PostgreSQL und übersetzt Zeilen in das Fachmodell. |
+| `core::domain` | Modelliert Ortsidentität, Lage, Kategorien und Herkunft mit `Place` und `PlaceSource`. Quellenabhängige Geometrien und Detailfelder behalten ihre JSON-Struktur. Die Regel für die Erstbefüllung verlangt 25 reale Orte mit eindeutigen IDs. |
+| `adapters::postgres` | Verwaltet SQLx-Pool, Schema und Initialimport. Der Adapter prüft das JSON-Format, wendet die fachliche Katalogregel an und persistiert den validierten Bestand. Beim Lesen übersetzt er Datenbankzeilen in das Fachmodell. |
 
 Crate-Abhängigkeiten führen von `server` zu `adapters` und `core` sowie von `adapters` zu `core`. Der Core verwendet Chrono und die JSON-Datenstrukturen von Serde JSON. Axum und SQLx liegen im Adapter-Crate. [arc42-Bausteinsicht](../target/05-building-block-view.md)
+
+## HTTP-Vertrag und Erreichbarkeit
+
+| Axum-Pfad | Methoden | Status laut Router und OpenAPI | Zugriff im lokalen Stack |
+|---|---|---|---|
+| `/api/places` | GET, HEAD | `200`, `500`, `503` | Über Nginx und direkt im Backend-Netz. |
+| `/health` | GET, HEAD | `200` | Direkt im Backend-Netz. |
+| `/ready` | GET, HEAD | `200`, `503` | Direkt im Backend-Netz. |
+| `/metrics` | GET, HEAD | `200`, `500` bei Exportfehler | Direkt im Backend-Netz. Nginx beantwortet den öffentlichen Pfad mit `404`. |
+
+Axum übernimmt `HEAD` aus den registrierten `GET`-Routen und entfernt den Antwortkörper. Die Middleware setzt bei allen Axum-Antworten die `X-Request-ID` einschließlich der allgemeinen `404`- und `405`-Antworten. Ein Nginx-eigenes `502` oder `504` bei einem Proxyfehler entsteht vor der Backend-Verarbeitung und hat entsprechend keine vom Backend erzeugte Request-ID. Die [OpenAPI-Datei](openapi.yaml) beschreibt den Vertrag der registrierten Axum-Operationen. Die bestehenden Router- und Stack-Tests prüfen die erwarteten Antworten und Medienformate.
 
 ## Initialisierung und Laufzeit
 
@@ -67,6 +85,37 @@ Die Middleware erzeugt für jede Axum-Anfrage eine UUID v4. Sie ersetzt einen et
 | `stadtconnect_http_errors_total` | Counter | `method`, `route`, `status_class` | Fehlerantworten der Klassen `4xx` und `5xx`. |
 
 Messreihen entstehen bei der ersten Beobachtung. IDs und andere Werte aus Anfragen bleiben aus den Labels ausgeschlossen. Healthchecks und Scrapes werden wie andere Backend-Anfragen gezählt. Der aktuelle Scrape erscheint ab dem nächsten Abruf, weil die Middleware erst nach Erstellung seiner Antwort zählt. Nginx-Antworten entstehen außerhalb der Backend-Messung.
+
+### Betriebsfehler am Nginx-Proxy
+
+`access_log off` und `error_log /dev/null` gelten im virtuellen Server. Fehler in der HTTP-Verarbeitung wie nicht erreichbare Upstreams oder Upstream-Zeitüberschreitungen verlieren dort ihre Diagnosemeldung. Die Backend-Telemetrie sieht eine solche Anfrage nur, wenn sie Axum erreicht. Globale Nginx-, Entrypoint- und Startmeldungen können über die Basiskonfiguration weiterhin im Containerlog erscheinen. Eine höhere Log-Stufe allein entfernt keine Anfrageinformationen aus einer Fehlermeldung. [NGINX-Kontext und Vererbung](https://nginx.org/en/docs/ngx_core_module.html#error_log)
+
+Im isolierten Compose-Stack bestand `nginx -t`. Nach dem Stoppen von Axum antwortete Nginx für `/api/places` mit `504`, ohne Backend-Request-ID und ohne Upstream-Fehlereintrag. Die synthetische Query des Testaufrufs erschien ebenfalls nicht im Frontend-Containerlog.
+
+Eine spätere datensparsame Lösung kann ein bedingtes strukturiertes Access-Log für Proxy-`5xx` mit festem Dienstkürzel, Antwort- und Upstream-Status sowie Laufzeiten verwenden. Synthetische Prüfungen am Proxy können Upstream-Ausfälle zusätzlich feststellen und von `/ready`-Fehlern unterscheiden. Für Detaildiagnosen wäre ein separater Sanitizer nötig, der feste Fehlerklassen ausgibt und rohe Meldungen vor jeder Speicherung verwirft. Pfad, Query, Client-IP, Host, Header und Nutzdaten müssen bei jeder Variante außerhalb der dauerhaften Logs bleiben. Vor Freigabe mit Testwerten in Anfragen und simulierten Proxyfehlern prüfen. Die bestehende Nginx-Konfiguration gilt in Phase 0.6 weiter. [NGINX-Protokollformate und Filter](https://nginx.org/en/docs/http/ngx_http_log_module.html)
+
+Die manuelle Probe vom Repository-Stamm nutzt eine flüchtige Datenbank und beendet ihr eigenes Testprojekt. Der erste HTTP-Aufruf liefert `200` mit Request-ID. Der zweite liefert einen Proxyfehler ohne Request-ID. Das Containerlog zeigt, welche Nginx-Ereignisse sichtbar bleiben.
+
+```sh
+(
+  set -eu
+  POSTGRES_PASSWORD=$(openssl rand -hex 24)
+  export POSTGRES_PASSWORD STADTCONNECT_FRONTEND_PORT=0
+  project="stadtconnect-proxy-check-$(openssl rand -hex 4)"
+  compose() {
+    docker compose --env-file /dev/null --project-name "$project" \
+      -f compose.yaml -f scripts/compose.ephemeral.yaml "$@"
+  }
+  trap 'compose down --rmi local' 0
+  compose up -d --build --wait
+  compose exec -T frontend nginx -t
+  origin="http://$(compose port frontend 8080)"
+  curl -fsS -D - -o /dev/null "$origin/api/places"
+  compose stop backend
+  curl -sS -D - -o /dev/null "$origin/api/places?probe=synthetic-proxy-check"
+  compose logs frontend
+)
+```
 
 ## Datenbankschema
 
@@ -111,4 +160,4 @@ Seit Phase 0.4 definiert `.devcontainer/` die gemeinsame Toolchain auf Debian 13
 
 Das Makefile ruft die bestehenden Cargo-, npm- und Compose-Befehle auf. `make integration-tests` ergänzt den PostgreSQL-Stack um das Test-Overlay für den Loopback-Zugriff. `make e2e-tests` führt die vorhandenen lokalen Playwright-Tests aus und prüft anschließend den vollständigen Stack über Nginx. Der Smoke-Test lädt den Browser-Prototyp und ruft `/api/places` separat über dieselbe Origin ab. Die Betriebsprüfung vergleicht Metriken vor und nach HTTP-Anfragen, korreliert Request-IDs mit den JSON-Logs und prüft mit synthetischen Testwerten die Vertraulichkeit von Anfrageinhalten. Sie pausiert die Testdatenbank und prüft Liveness, Readiness, Fehlerzähler und Wiederherstellung. Beide Docker-Testläufe verwenden pro Lauf ein eigenes Compose-Projekt, einen dynamischen Loopback-Port und eine PostgreSQL-Datenbank im Arbeitsspeicher. [Make-Befehle](../../README.md#make-befehle)
 
-`AGENTS.md` bindet Codex an Architektur, API-Vertrag, Produktivdaten und die Slice-Planung. Sie definiert den erwarteten Test- und Review-Nachweis. Coverage-Messung, Release, Deployment und Update sind für spätere Phasen vorgesehen. [Codex-Arbeitsanweisungen](../../AGENTS.md)
+Seit Phase 0.6 enthält der Dev-Container `cargo-llvm-cov` und die passenden LLVM-Werkzeuge der Rust-Toolchain. `make unit-tests` misst die Zeilenabdeckung mit den isolierten Bibliotheks-Unit-Tests des Core und verlangt mindestens 80 Prozent. `make test` führt auch die statischen Prüfungen aus. Der FR-Testplan und die Review-Checkliste ergänzen die Arbeitsanweisungen. Release, Deployment und Update bleiben Aufgaben späterer Phasen. [Testpläne](../../testing/README.md) · [Codex-Arbeitsanweisungen](../../AGENTS.md)
