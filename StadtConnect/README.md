@@ -88,10 +88,11 @@ Mit `STADTCONNECT_CHROME` kann ein anderer Browser ausdrücklich gewählt werden
 | `npm run test:node` | Syntax von `app.js`, Geometrie, Quellen und Ortsinformationen |
 | `npm run test:python` | HTML-Extraktion der Bibliotheksinformationen |
 | `npm run test:browser` | Geografie und Migration, Smoke/Responsive, Ortsdetails und Komfortfunktionen |
+| `npm run test:compose -- http://127.0.0.1:8000` | Browser-Smoke-Test gegen einen bereits gestarteten Compose-Stack mit 25 Ortsdatensätzen |
 | `npm run test:live` | Browser mit echten CARTO-Kacheln und Diagnose der öffentlichen Overpass- und CARTO-Dienste |
-| `npm run test:all` | Alle lokalen Prüfungen und Live-Skripte |
+| `npm run test:all` | Führt die Testgruppen aus `npm test` und `npm run test:live` aus |
 
-Die Browser-Skripte laden die Projektdateien über Playwright. Ein separat gestarteter Webserver ist dafür nicht nötig. Der npm-Testlauf führt nach einem fehlgeschlagenen Testprogramm die übrigen Programme aus und meldet anschließend einen Fehlerstatus. Neue Protokolle, JSON-Berichte und Screenshots liegen in separaten, von Git ignorierten Laufverzeichnissen unter `tests/artifacts/`. Die Testskripte erzeugen auch bei Einzelaufrufen eigene Ausgabeverzeichnisse für ihre Dateien. Die eingecheckten Berichte unter `tests/` und Bilder unter `tests/screenshots/` dokumentieren frühere Läufe.
+Die lokalen Browser-Skripte laden die Projektdateien über Playwright und kommen ohne separaten Webserver aus. Für den Compose-Smoke-Test startet `make e2e-tests` einen eigenen Stack. Der npm-Testlauf führt nach einem fehlgeschlagenen Testprogramm die übrigen Programme aus und meldet anschließend einen Fehlerstatus. Neue Protokolle, JSON-Berichte und Screenshots liegen in separaten, von Git ignorierten Laufverzeichnissen unter `tests/artifacts/`. Die lokalen Testskripte erzeugen auch bei Einzelaufrufen eigene Ausgabeverzeichnisse für ihre Dateien. Die eingecheckten Berichte unter `tests/` und Bilder unter `tests/screenshots/` dokumentieren frühere Läufe.
 
 ### Verifizierter Lauf unter Kali Linux am 5. Dezember 2026
 

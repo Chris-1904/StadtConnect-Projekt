@@ -11,6 +11,7 @@
     "test:node": "node tests/run.cjs node",
     "test:python": "node tests/run.cjs python",
     "test:browser": "node tests/run.cjs browser",
+    "test:compose": "node tests/compose-smoke.cjs",
     "test:live": "node tests/run.cjs live",
     "test:all": "node tests/run.cjs all",
     "browser:install": "playwright install chromium"

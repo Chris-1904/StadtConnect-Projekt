@@ -1,0 +1,14 @@
+{
+  "name": "StadtConnect Mannheim",
+  "dockerComposeFile": "compose.yaml",
+  "service": "workspace",
+  "workspaceFolder": "/workspaces/StadtConnect",
+  "remoteUser": "vscode",
+  "updateRemoteUserUID": true,
+  "overrideCommand": false,
+  "shutdownAction": "stopCompose",
+  "forwardPorts": [8000],
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+  "waitFor": "postCreateCommand",
+  "postCreateCommand": ["npm", "--prefix", "StadtConnect", "ci"]
+}

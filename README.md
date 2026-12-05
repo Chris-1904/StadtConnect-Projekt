@@ -13,9 +13,33 @@
 - **Chats:** Absprachen, z. B. zu Treffpunkt, Uhrzeit und mitzubringender Ausstattung, im Demo-Modus simulieren.
 - **Profil:** Eigene Aktivitäten und Gruppen einsehen sowie Demo-Daten verwalten.
 
-## Vollständigen Stack lokal starten
+## Entwicklungsumgebung
 
-Benötigt werden Docker mit Compose v2, ein Browser und für die einmalige Passworterzeugung OpenSSL. Die Befehle gelten für Bash und Zsh im Repository-Stamm. Unter Windows lassen sie sich in WSL ausführen.
+Verwende Docker Engine unter Linux oder Docker Desktop mit Linux-Containern unter macOS beziehungsweise Windows mit WSL 2. Dein Host-Benutzer braucht Zugriff auf diese Docker-Installation. Die Image-Definition unterstützt AMD64 und ARM64. Öffne das Repository in VS Code mit der Erweiterung Dev Containers und wähle **Dev Containers: Reopen in Container**. Unter Windows das Repository aus einem WSL-2-Workspace öffnen. Beim ersten Start baut der Editor das Entwicklungsimage und installiert die Frontend-Testabhängigkeiten mit `npm ci`. Nach Änderungen an Image-Definition oder npm-Lockdatei den Container neu bauen.
+
+Das Image verwendet Debian 13, Rust und Cargo 1.100.1 mit rustfmt 1.11.0 und Clippy 0.1.100 sowie Node.js 24.22.2 mit npm 11.19.1. Python 3.13.5, Git 2.47.3, GNU Make 4.4.1, OpenSSL und die Browserbibliotheken stammen aus einem festen Debian-Paketstand. Docker CLI und der separate Docker Engine-Dienst verwenden 28.5.2 mit Compose v2.40.3 und Buildx 0.29.1. Das Image bringt außerdem das zu Playwright 1.65.2 passende Chromium mit. Die Versionsstände lassen sich im Container prüfen.
+
+```sh
+rustc --version
+cargo --version
+rustfmt --version
+cargo clippy --version
+node --version
+npm --version
+python3 --version
+git --version
+make --version
+docker version
+docker compose version
+```
+
+Der Editor verbindet sich als Benutzer `vscode`. Die Gruppe `docker-access` (GID 29999) erhält über einen gemeinsamen Unix-Socket vollständigen Zugriff auf den **Docker-Dienst dieses Dev-Containers**. Dieser Dienst läuft privilegiert, damit er eigene Container starten kann. Das Privileg erweitert seinen Zugriff auf den Host-Kernel beziehungsweise die Docker-Desktop-VM. Verwende diese Umgebung mit vertrauenswürdigem Code und Images. Die Konfiguration bindet den Host-Docker-Socket nicht ein und veröffentlicht keine Docker-API über TCP. Docker Desktop muss privilegierte Container für diese Konfiguration zulassen. Der Workspace selbst läuft ohne privilegierten Modus. [Docker-Image und Berechtigungen](https://hub.docker.com/_/docker/)
+
+Der Dev-Container und sein Docker-Dienst teilen sich den Netzwerk-Namespace. Compose-Ports bleiben an dessen Loopback gebunden. Der Editor leitet Port 8000 an den lokalen Browser weiter. Wenn du `STADTCONNECT_FRONTEND_PORT` änderst, leite den gewählten Port im Editor manuell weiter. Docker-Images und benannte Datenbank-Volumes des inneren Dienstes bleiben im separaten Dev-Container-Volume `docker-state`. Derselbe Compose-Projektname auf dem Host und im Dev-Container bezeichnet zwei getrennte Umgebungen. Für bestehende Volumes die dazugehörigen Zugangsdaten beibehalten.
+
+Alternativ kannst du die Befehle auf dem Host ausführen. Dafür benötigst du Docker mit Compose ab v2.24.4, GNU Make, die in der Entwicklungsumgebung verwendete Rust-Toolchain mit rustfmt und Clippy, Node.js (Frontend-Mindestversion 20), npm, Python 3 und OpenSSL. Installiere die Frontend-Abhängigkeiten mit `npm --prefix StadtConnect ci`. Bei fehlendem System-Chromium installiere den Browser mit `npm --prefix StadtConnect run browser:install`. Die Befehle beginnen im Repository-Stamm. [Frontend-Testkonfiguration](StadtConnect/README.md#tests-und-wartung)
+
+## Vollständigen Stack lokal starten
 
 ### Einmalige Konfiguration
 
@@ -38,16 +62,16 @@ Bei einem vorhandenen PostgreSQL-Volume aus Phase 0.2 die zugehörigen Werte fü
 | `POSTGRES_USER` | `stadtconnect` | Initialer PostgreSQL-Benutzer und Benutzer für den Backend-Zugriff |
 | `POSTGRES_DB` | `stadtconnect` | Initiale Datenbank und Datenbank für den Backend-Zugriff |
 | `STADTCONNECT_FRONTEND_PORT` | `8000` | Host-Port an `127.0.0.1`; bei Konflikt z. B. auf `8001` setzen |
-| `POSTGRES_TEST_PORT` | `55433` | Loopback-Port der Datenbank bei Verwendung von `compose.test.yaml` |
+| `POSTGRES_TEST_PORT` | `55433` | Loopback-Port beim manuellen Start mit `compose.test.yaml`. `make integration-tests` weist einen freien Port dynamisch zu. |
 
 Im Backend-Container stehen der Verbindungsendpunkt in `DATABASE_URL` und die Zugangsdaten in `PGUSER`, `PGDATABASE` und `PGPASSWORD`. Damit entfällt die URL-Kodierung des Compose-Passworts. `STADTCONNECT_HOST` und `STADTCONNECT_PORT` sind für Docker auf `0.0.0.0:8080` gesetzt. Beim eigenständigen Start mit Cargo gelten `127.0.0.1:8080` und eine verpflichtende `DATABASE_URL`.
 
-### Starten, bauen und stoppen
+### Starten und prüfen
 
 ```sh
-docker compose config --quiet
-docker compose up -d --wait
-docker compose ps
+make build
+make start
+make logs
 ```
 
 Im Browser `http://127.0.0.1:8000` öffnen. Nginx liefert die Oberfläche aus und leitet `/api/` an das Backend weiter. Der Browser-Prototyp verwendet weiterhin den mitgelieferten JavaScript-Katalog. Kartenkacheln benötigen bei regulärer Nutzung Internet.
@@ -56,19 +80,12 @@ Im Browser `http://127.0.0.1:8000` öffnen. Nginx liefert die Oberfläche aus un
 curl --fail --show-error http://127.0.0.1:8000/api/places
 docker compose exec -T backend wget -qO- http://127.0.0.1:8080/health
 docker compose exec -T backend wget -qO- http://127.0.0.1:8080/ready
+make stop
 ```
 
 Ein frisch initialisiertes Volume enthält 25 reale Orte. `/health` meldet die Liveness des HTTP-Listeners. `/ready` meldet `200` bei erfolgreicher Datenbankabfrage und `503` bei einem Datenbankfehler. Beide Prüfpfade sind direkt im Backend-Container erreichbar. `/api/places` liefert bei fehlender Datenbankverbindung ebenfalls `503`.
 
-```sh
-docker compose build
-docker compose up -d --build --wait
-docker compose logs -f frontend backend postgres
-docker compose stop
-docker compose down
-```
-
-`stop` hält die Container an. `down` entfernt die Container und Projektnetzwerke. Beide Befehle erhalten das benannte Volume `postgres-data`. Für den nächsten Start dieselbe `.env` und denselben Compose-Projektnamen verwenden.
+`make stop` hält die Container an und erhält das Volume `postgres-data`. Für den nächsten Start dieselbe `.env` und denselben Compose-Projektnamen verwenden. Für einen bewusst getrennten Entwicklungsstack kann `COMPOSE_PROJECT_NAME` gesetzt werden. Bei parallelen Stacks jeweils einen freien Frontend-Port wählen.
 
 ### Frontend ohne Compose ansehen
 
@@ -78,64 +95,27 @@ Für die separate statische Vorschau Python 3 verwenden. Unter Windows startet `
 python3 -m http.server 8000 --bind 127.0.0.1 --directory StadtConnect
 ```
 
-## Automatisierte Tests
+## Make-Befehle
 
-### Rust-Workspace
+| Befehl | Funktion |
+|---|---|
+| `make help` | Zeigt die verfügbaren Ziele. |
+| `make build` | Baut die Frontend- und Backend-Images mit `docker compose build`. |
+| `make start` | Startet den Entwicklungsstack im Hintergrund und wartet auf die Healthchecks. |
+| `make stop` | Hält die Dienste des Entwicklungsstacks an und bewahrt die Daten. |
+| `make logs` | Verfolgt die Ausgabe von Nginx, Axum und PostgreSQL bis `Ctrl+C`. |
+| `make check` | Prüft Rust-Formatierung, alle Cargo-Targets und Clippy mit Warnungen als Fehler. |
+| `make format` | Formatiert den Rust-Workspace mit rustfmt. |
+| `make unit-tests` | Startet die regulären Cargo-Workspace-Tests sowie die bestehenden Node.js- und Python-Testgruppen. |
+| `make integration-tests` | Startet eine flüchtige PostgreSQL-Instanz und prüft Migration, Seed, Readiness und API über den bestehenden SQLx-Integrationstest. |
+| `make e2e-tests` | Führt die lokalen Playwright-Tests aus und prüft danach die echte Compose-Anwendung im Browser. |
+| `make test` | Führt die Unit-, Integrations- und End-to-End-Ziele aus. |
 
-Eine stabile Rust-Toolchain mit Cargo, rustfmt und Clippy installieren. Die regulären Tests benötigen keine laufende Datenbank.
+Die beiden Docker-Testziele erzeugen jeweils einen eigenen Compose-Projektnamen und ein zufälliges Testpasswort. Sie benutzen freie Loopback-Ports und halten die Testdatenbank im Arbeitsspeicher. Nach dem Lauf entfernen sie die Container, Netzwerke und lokal gebauten Image-Tags des Testprojekts. Sie verwenden keine Entwicklungszugangsdaten und löschen keine Docker-Volumes. Für den Compose-Smoke-Test laufen Nginx, Axum und PostgreSQL vollständig. Playwright öffnet Karte und Ortsdetails und ruft die 25 realen Orte über `/api/places` unter derselben Origin ab. Die externen Kartenbilder werden durch Testbilder ersetzt.
 
-```sh
-cargo fmt --manifest-path src/backend/Cargo.toml --all --check
-cargo check --locked --manifest-path src/backend/Cargo.toml --workspace --all-targets
-cargo clippy --locked --manifest-path src/backend/Cargo.toml --workspace --all-targets -- -D warnings
-cargo test --locked --manifest-path src/backend/Cargo.toml --workspace
-```
+Die optionalen Tests gegen externe Live-Dienste laufen separat mit `npm --prefix StadtConnect run test:live`. Testausgaben liegen unter `StadtConnect/tests/artifacts/` und sind von Git ausgeschlossen. Die Coverage-Messung sowie die Ziele `release`, `deploy` und `update` folgen in späteren Phasen.
 
-### PostgreSQL-Integration
-
-Für einen neuen Test-Projektnamen einmalig eine eigene Passwortdatei anlegen. Bei späteren Läufen die bestehende Datei für dasselbe Test-Volume weiterverwenden.
-
-```sh
-(
-  password="$(openssl rand -hex 24)" || exit 1
-  umask 077
-  set -C
-  printf 'POSTGRES_PASSWORD=%s\n' "$password" > .env.integration
-)
-```
-
-Die optionale Compose-Datei veröffentlicht PostgreSQL für den Host-Test an `127.0.0.1:55433`. Bei einem Portkonflikt `POSTGRES_TEST_PORT` und den Port in der Test-URL gemeinsam ändern.
-
-```sh
-docker compose --env-file .env.integration -p stadtconnect-integration \
-  -f compose.yaml -f compose.test.yaml up -d --wait postgres
-
-(
-  . ./.env.integration
-  export STADTCONNECT_TEST_DATABASE_URL="postgres://stadtconnect:${POSTGRES_PASSWORD}@127.0.0.1:55433/stadtconnect?sslmode=disable"
-  cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters \
-    postgres_migration_seed_and_places_api -- --ignored
-)
-
-docker compose --env-file .env.integration -p stadtconnect-integration \
-  -f compose.yaml -f compose.test.yaml down
-```
-
-Der Integrationstest verwendet ein separates Schema. Er prüft Migrationen, atomare Befüllung, Parallel- und Wiederholungsimporte, die Readiness und alle Felder der 25 Originaldatensätze.
-
-### Lokale Frontend-Tests
-
-Node.js ab Version 20, npm und Python 3 installieren.
-
-```sh
-cd StadtConnect
-npm ci
-npm test
-```
-
-Bei Problemen mit System-Chromium `npm run browser:install` ausführen und `STADTCONNECT_CHROME` für `npm test` auf die ausführbare Datei des von Playwright installierten Chromium oder Chromium Headless Shell setzen. Die Frontend-Dokumentation beschreibt Testgruppen und Ausgaben. [Frontend-Tests und Wartung](StadtConnect/README.md#tests-und-wartung)
-
-[Ist-Architektur](doc/current/README.md) · [OpenAPI-Spezifikation](doc/current/openapi.yaml) · [arc42-Zielarchitektur](doc/target/README.md)
+[Codex-Arbeitsanweisungen](AGENTS.md) · [Ist-Architektur](doc/current/README.md) · [OpenAPI-Spezifikation](doc/current/openapi.yaml) · [arc42-Zielarchitektur](doc/target/README.md)
 
 ## Bedienung
 
