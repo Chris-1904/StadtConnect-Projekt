@@ -17,10 +17,10 @@
 | ID | Befund | Vorschlag |
 |---|---|---|
 | TD-01 | Früherer Makefile-Platzhalter ist durch ausführbare Prüfziele einschließlich Coverage ersetzt. | Release- und Deployment-Ziele bleiben Folgearbeit. |
-| TD-02 | Die frühere Compose-Platzhalterdatei ist durch `compose.yaml` mit drei Diensten und Healthchecks ersetzt. | Mehrinstanzbetrieb und spätere Produktionsverteilung separat prüfen. |
+| TD-02 | `compose.yaml` enthält drei Dienste mit Healthchecks. Zwei Backend-Replikate wurden in Phase 0.7 geprüft. | Produktionsverteilung und öffentliche Betriebsgrenzen separat prüfen. |
 | TD-03 | Der Rust-Workspace liegt unter `src/backend/`. Der Prototyp bleibt unter `StadtConnect/`. | Frontend-Struktur und Datenzugriff bei der Migration pro Slice überführen. |
 | TD-04 | Prototyp-Funktionen ohne FR: „Treffen erneut planen“ (Issue #10), Filter „Diese Woche“ (Issue #6), Chats für Gruppen, Demo-Sicherung und Profilwechsel | Erneut planen und „Diese Woche“ bleiben Frontend-Komfort. Demo-Sicherung und Profilwechsel entfallen mit FR-19. Gruppenchats nur, falls FR-24 erweitert wird |
 | TD-05 | `app.js` vereint Ansicht, Router und Datenhaltung | Datenzugriff in `api.js` auslagern (Abschnitt 5), weitere Aufteilung nur bei Bedarf |
 | TD-06 | Klassifikations- und Bezirkslogik existiert ab S6 in JS (Frontend) und Rust (Import) | Frontend nutzt den vom Backend gelieferten Bezirk und verzichtet auf eigene Zuordnung, sobald alle Orte aus der API kommen |
-| TD-07 | Der Nginx-Server verwirft requestbezogene Fehlerdiagnosen. Ein ausgefallener Upstream bleibt außerhalb der Axum-Telemetrie. | Datensparsame Fehlererfassung und synthetische Proxy-Prüfung evaluieren. [Nginx-Befund](../current/README.md#betriebsfehler-am-nginx-proxy) |
+| TD-07 | Nginx erfasst Proxy-`5xx` als datensparsame JSON-Ereignisse. Proxy-Antworten bleiben außerhalb der Axum-Telemetrie. | Für den späteren Betrieb Alerts und Sammlung der Nginx-Ereignisse planen. [Nginx-Fehlerlogging](../current/README.md#betriebsfehler-am-nginx-proxy) |
 | TD-08 | Der Demo-Kalenderexport maskiert Semikolons fehlerhaft. | Fehler und strengen Regressionstest in S4 berücksichtigen. [Bekannte Fehler](../../testing/known-issues.md) |

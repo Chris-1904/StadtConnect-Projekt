@@ -233,7 +233,9 @@ function mountMap(){
   mapResizeObserver=new ResizeObserver(()=>{if(leafletMap!==mountedMap||!el.isConnected||!el.clientWidth||!el.clientHeight)return;const changed=previousSize[0]!==el.clientWidth||previousSize[1]!==el.clientHeight;previousSize=[el.clientWidth,el.clientHeight];mountedMap.invalidateSize({pan:false});if(changed&&!ui.selectedPlace)fitDistrict()});mapResizeObserver.observe(el);
   tileErrorCount=0;
   // Bestehende funktionsfähige CARTO-Voyager-Key-Konfiguration aus dem Ausgangsprojekt.
-  const tileLayer=L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=cb1_4n84_1_961c1e4fcce55d37c610ea5a',{
+  const browserKey=globalThis.STADTCONNECT_CARTO_BROWSER_KEY;
+  const tileQuery=browserKey?'?key='+encodeURIComponent(browserKey):'';
+  const tileLayer=L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'+tileQuery,{
     subdomains:'abcd',maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap-Mitwirkende</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>'
   });
   tileLayer.on('tileerror',()=>{tileErrorCount++;if(tileErrorCount>=4){let issue=document.getElementById('mapFailure');if(issue){issue.textContent='Kartenbilder konnten nicht vollständig geladen werden. Kartenanbieter oder Netzwerk prüfen.';issue.classList.remove('hidden')}}});

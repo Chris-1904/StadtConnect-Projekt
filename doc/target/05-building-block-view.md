@@ -112,7 +112,7 @@ Vertrag: `doc/current/openapi.yaml` (bei Umsetzung aktuell halten) (contract-fir
 | `POST /api/auth/email-verification` | – | Bestätigungstoken aus dem Link einlösen | FR-21 | S5 |
 | `GET /api/places?category&district` | – | Optionale Filter für den Ortskatalog | FR-15 | S2 |
 | `GET /api/places/{id}` | – | Ortsdetails inkl. geplanter Treffen, fehlende Angaben als `null` | FR-16 | S2 |
-| `GET /api/meetups?type&category&district&date&today` | – | Kommende, nicht abgesagte Treffen einschließlich ausgebuchter Treffen | FR-01, FR-02 | S1, S4 |
+| `GET /api/meetups?type&category&district&date&today` | – | Kommende, nicht abgesagte Treffen einschließlich ausgebuchter Treffen und mit Schnellfilter „Heute“ | FR-01, FR-02 | S1 |
 | `GET /api/meetups/{id}` | – | Treffendetails (auch Ziel des Teilen-Links) | FR-03, FR-11 | S1, S4 |
 | `POST /api/meetups` | B | Treffen anlegen, Host-Teilnahme als Vorschlag | FR-07, FR-08 | S1, S3 |
 | `PATCH /api/meetups/{id}` | B/Host | Zukünftiges Treffen bearbeiten | FR-09 | S3 |

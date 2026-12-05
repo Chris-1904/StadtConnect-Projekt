@@ -23,8 +23,8 @@ def internal(path, expected, service="backend"):
     return result
 
 
-def public(method, path, *, headers=None, body=None):
-    connection = http.client.HTTPConnection(ORIGIN.hostname, ORIGIN.port, timeout=10)
+def public(method, path, *, headers=None, body=None, timeout=10):
+    connection = http.client.HTTPConnection(ORIGIN.hostname, ORIGIN.port, timeout=timeout)
     try:
         connection.request(method, path, body=body, headers=headers or {})
         response = connection.getresponse()
@@ -70,7 +70,7 @@ def wait_for_health(expected):
     raise AssertionError(f"Expected Compose backend health state: {expected}")
 
 
-def check_logs(tracked, private):
+def check_logs(tracked, private, proxy_status):
     for service in ("backend", "frontend"):
         result = compose("logs", "--no-color", "--no-log-prefix", service)
         assert result.returncode == 0
@@ -78,6 +78,29 @@ def check_logs(tracked, private):
         assert all(value not in raw for value in private), f"Sensitive value in {service} logs"
         if service == "backend":
             events = [json.loads(line) for line in raw.splitlines() if line.strip()]
+        else:
+            failures = [json.loads(line) for line in raw.splitlines() if line.startswith("{")]
+
+    time_fields = {
+        "upstream_connect_time_seconds", "upstream_header_time_seconds",
+        "upstream_response_time_seconds",
+    }
+    assert {event["status"] for event in failures} == {503, proxy_status}
+    for event in failures:
+        assert set(event) == {
+            "timestamp", "event", "upstream", "status", "upstream_status",
+            "request_time_seconds", *time_fields,
+        }
+        assert event["timestamp"] and event["event"] == "proxy_failure"
+        assert event["upstream"] == "backend" and event["request_time_seconds"] >= 0
+        assert re.fullmatch(r"[-0-9,: ]+", event["upstream_status"])
+        for field in time_fields:
+            assert re.fullmatch(r"[-0-9.,: ]+", event[field])
+        if event["status"] == 503:
+            assert event["upstream_status"] == "503"
+            assert float(event["upstream_header_time_seconds"]) >= 0
+        else:
+            assert event["upstream_header_time_seconds"] == "-"
 
     fields = [event["fields"] for event in events]
     assert any(event.get("inserted_places") == 25 for event in fields)
@@ -100,13 +123,18 @@ def check_logs(tracked, private):
 
 
 def main():
-    result = compose("ps", "--format", "{{json .Publishers}}", "backend")
-    assert result.returncode == 0
-    publishers = json.loads(result.stdout) or []
-    assert not any(port["PublishedPort"] for port in publishers), "Backend port published"
+    for service in ("backend", "postgres"):
+        result = compose("ps", "--format", "{{json .Publishers}}", service)
+        assert result.returncode == 0
+        publishers = json.loads(result.stdout) or []
+        assert not any(port["PublishedPort"] for port in publishers), f"{service} port published"
     assert json.loads(internal("/health", 200).stdout) == {"status": "ok"}
     assert json.loads(internal("/ready", 200).stdout) == {"status": "ready"}
-    for path in ("/metrics?test=1", "/metrics/", "/%6Detrics", "/api/../metrics", "/api/metrics"):
+    for path in (
+        "/health", "/ready", "/metrics?test=1", "/metrics/", "/%6Detrics",
+        "/api/../metrics", "/api/metrics", "/.env", "/.git/config",
+        "/tests/run.cjs", "/data/catalog.json", "/src/backend/Cargo.toml",
+    ):
         status, _, body = public("GET", path)
         assert status == 404 and b"stadtconnect_http_" not in body, path
 
@@ -161,8 +189,17 @@ def main():
     recovered = tracked_request(tracked, 200, "GET", catalog, "/api/places", headers=headers)
     assert json.loads(recovered) == json.loads(success)
     assert all(value not in healthy_text + failed_text for value in (*private, *tracked))
-    check_logs(tracked, private)
-    print("Compose-Betriebsprüfung bestanden. JSON-Logs, Request-IDs, Metriken, interne Erreichbarkeit und PostgreSQL-Ausfall mit Wiederherstellung geprüft.")
+
+    assert compose("stop", "-t", "2", "backend").returncode == 0
+    proxy_status, request_id, _ = public(
+        "POST", f"/api/{path_prefix}?email={email}&test={query}",
+        headers=headers, body=payload, timeout=40,
+    )
+    assert proxy_status in (502, 504), proxy_status
+    assert request_id is None
+    assert public("GET", "/index.html")[0] == 200
+    check_logs(tracked, private, proxy_status)
+    print("Compose-Betriebsprüfung bestanden. JSON-Logs, Request-IDs, Metriken, interne Erreichbarkeit, PostgreSQL-Wiederherstellung und Nginx-Proxyfehler geprüft.")
 
 
 if __name__ == "__main__":

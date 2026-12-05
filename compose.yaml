@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: StadtConnect/Dockerfile
+    environment:
+      STADTCONNECT_CARTO_BROWSER_KEY: ${STADTCONNECT_CARTO_BROWSER_KEY:-}
     ports:
       - "127.0.0.1:${STADTCONNECT_FRONTEND_PORT:-8000}:8080"
     networks: [proxy]
@@ -49,7 +51,9 @@ services:
       start_period: 20s
 
   postgres:
-    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    build:
+      context: .
+      dockerfile: src/backend/Dockerfile.postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-stadtconnect}
       POSTGRES_USER: ${POSTGRES_USER:-stadtconnect}

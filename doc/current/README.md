@@ -1,6 +1,6 @@
 # Aktuelle Architektur von StadtConnect Mannheim
 
-Der beschriebene Stand umfasst die Foundation bis Phase 0.6. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
+Der beschriebene Stand umfasst die Foundation nach der Gesamtprüfung in Phase 0.7. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
 
 ## Ebene 1 – Systembausteine
 
@@ -14,7 +14,7 @@ flowchart LR
     Browser -. manueller Demo-Abruf .-> Overpass[Overpass]
 ```
 
-Seit Phase 0.3 startet Docker Compose alle drei Systembausteine. Nginx stellt die REST API und den Browser-Prototyp unter derselben Origin bereit. Der Prototyp unter `StadtConnect/` nutzt seine lokalen Daten und Demo-Funktionen. Das Rust-Backend stellt den geprüften Ortskatalog für FR-14 und damit die Auswahlgrundlage für FR-07 im ersten geplanten Vertical Slice bereit. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
+Seit Phase 0.3 startet Docker Compose alle drei Systembausteine. Nginx stellt die REST API und den Browser-Prototyp unter derselben Origin bereit. Der Prototyp unter `StadtConnect/` nutzt seine lokalen Daten und Demo-Funktionen. CARTO verwendet bei Bedarf einen separat konfigurierten Browser-Schlüssel aus dem Laufzeit-Asset `/map-config.js`. Das Rust-Backend stellt den geprüften Ortskatalog für FR-14 und damit die Auswahlgrundlage für FR-07 im ersten geplanten Vertical Slice bereit. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
 
 ## Ebene 2 – Frontend- und Backend-Bausteine
 
@@ -74,7 +74,7 @@ Axum übernimmt `HEAD` aus den registrierten `GET`-Routen und entfernt den Antwo
 
 Der Server richtet `tracing-subscriber` vor dem Einlesen der Konfiguration ein. JSON-Ereignisse enthalten `timestamp`, `level`, `target` und `fields`. Startmeldungen und HTTP-Ereignisse gehen auf stdout, Startfehler auf stderr. Die Freigabeliste des Subscribers erfasst nur den Composition Root und die HTTP-Middleware. Startfehler verwenden feste Texte. Der HTTP-Adapter protokolliert nach Erstellung der Antwort `method`, `route`, `status`, `duration_ms` und `request_id`. Die Dauer stammt aus einer monotonen Uhr und endet vor der Übertragung des Antwortkörpers.
 
-Die Middleware erzeugt für jede Axum-Anfrage eine UUID v4. Sie ersetzt einen etwaigen `X-Request-ID`-Request-Header und setzt dieselbe ID im Antwort-Header und im Log. Das gilt auch für `404`, `405` und `5xx` aus dem Backend. Die API verwendet registrierte Axum-Routenvorlagen, etwa `/api/places` oder künftig `/api/places/{id}`, und den festen Wert `unmatched` bei fehlendem Match. Standardmethoden haben feste Werte. Erweiterungsmethoden werden als `OTHER` erfasst. Query-Strings, rohe URLs, Headerwerte aus Client-Anfragen, IP-Adressen und Inhalte von Request und Response werden nicht erfasst. Nginx deaktiviert das Access-Log und verwirft Server-Fehlerlogs, weil die Standardformate vollständige Request-Zeilen und Client-IP-Adressen enthalten können.
+Die Middleware erzeugt für jede Axum-Anfrage eine UUID v4. Sie ersetzt einen etwaigen `X-Request-ID`-Request-Header und setzt dieselbe ID im Antwort-Header und im Log. Das gilt auch für `404`, `405` und `5xx` aus dem Backend. Die API verwendet registrierte Axum-Routenvorlagen, etwa `/api/places` oder künftig `/api/places/{id}`, und den festen Wert `unmatched` bei fehlendem Match. Standardmethoden haben feste Werte. Erweiterungsmethoden werden als `OTHER` erfasst. Query-Strings, rohe URLs, Headerwerte aus Client-Anfragen, IP-Adressen und Inhalte von Request und Response werden nicht erfasst. Nginx verwendet für Proxy-`5xx` ein eigenes JSON-Format mit festen Feldern. Die Standard-Access- und requestbezogenen Fehlerlogs bleiben unterdrückt.
 
 `GET /metrics` liefert das Prometheus-Textformat `text/plain; version=0.0.4`. `HEAD` liefert denselben Status ohne Antwortkörper. Die Registry lebt im Backend-Prozess, und ein Prozessneustart setzt die Werte zurück.
 
@@ -88,34 +88,9 @@ Messreihen entstehen bei der ersten Beobachtung. IDs und andere Werte aus Anfrag
 
 ### Betriebsfehler am Nginx-Proxy
 
-`access_log off` und `error_log /dev/null` gelten im virtuellen Server. Fehler in der HTTP-Verarbeitung wie nicht erreichbare Upstreams oder Upstream-Zeitüberschreitungen verlieren dort ihre Diagnosemeldung. Die Backend-Telemetrie sieht eine solche Anfrage nur, wenn sie Axum erreicht. Globale Nginx-, Entrypoint- und Startmeldungen können über die Basiskonfiguration weiterhin im Containerlog erscheinen. Eine höhere Log-Stufe allein entfernt keine Anfrageinformationen aus einer Fehlermeldung. [NGINX-Kontext und Vererbung](https://nginx.org/en/docs/ngx_core_module.html#error_log)
+Nginx protokolliert Antworten der Klasse `5xx` unter `/api/` als JSON auf stdout. Die Ereignisse enthalten Zeitstempel, `event=proxy_failure`, Dienstname `backend`, finalen HTTP-Status, Upstream-Status sowie Anfrage-, Verbindungs-, Header- und Antwortlaufzeiten in Sekunden. Die Upstream-Felder enthalten bei Wiederholungen eine Liste. Eine fehlende Upstream-Headerzeit erscheint als `-`. Ein weitergereichtes Backend-`503` mit Headerzeit lässt sich so vom Proxy-`502`/`504` ohne Upstream-Header unterscheiden.
 
-Im isolierten Compose-Stack bestand `nginx -t`. Nach dem Stoppen von Axum antwortete Nginx für `/api/places` mit `504`, ohne Backend-Request-ID und ohne Upstream-Fehlereintrag. Die synthetische Query des Testaufrufs erschien ebenfalls nicht im Frontend-Containerlog.
-
-Eine spätere datensparsame Lösung kann ein bedingtes strukturiertes Access-Log für Proxy-`5xx` mit festem Dienstkürzel, Antwort- und Upstream-Status sowie Laufzeiten verwenden. Synthetische Prüfungen am Proxy können Upstream-Ausfälle zusätzlich feststellen und von `/ready`-Fehlern unterscheiden. Für Detaildiagnosen wäre ein separater Sanitizer nötig, der feste Fehlerklassen ausgibt und rohe Meldungen vor jeder Speicherung verwirft. Pfad, Query, Client-IP, Host, Header und Nutzdaten müssen bei jeder Variante außerhalb der dauerhaften Logs bleiben. Vor Freigabe mit Testwerten in Anfragen und simulierten Proxyfehlern prüfen. Die bestehende Nginx-Konfiguration gilt in Phase 0.6 weiter. [NGINX-Protokollformate und Filter](https://nginx.org/en/docs/http/ngx_http_log_module.html)
-
-Die manuelle Probe vom Repository-Stamm nutzt eine flüchtige Datenbank und beendet ihr eigenes Testprojekt. Der erste HTTP-Aufruf liefert `200` mit Request-ID. Der zweite liefert einen Proxyfehler ohne Request-ID. Das Containerlog zeigt, welche Nginx-Ereignisse sichtbar bleiben.
-
-```sh
-(
-  set -eu
-  POSTGRES_PASSWORD=$(openssl rand -hex 24)
-  export POSTGRES_PASSWORD STADTCONNECT_FRONTEND_PORT=0
-  project="stadtconnect-proxy-check-$(openssl rand -hex 4)"
-  compose() {
-    docker compose --env-file /dev/null --project-name "$project" \
-      -f compose.yaml -f scripts/compose.ephemeral.yaml "$@"
-  }
-  trap 'compose down --rmi local' 0
-  compose up -d --build --wait
-  compose exec -T frontend nginx -t
-  origin="http://$(compose port frontend 8080)"
-  curl -fsS -D - -o /dev/null "$origin/api/places"
-  compose stop backend
-  curl -sS -D - -o /dev/null "$origin/api/places?probe=synthetic-proxy-check"
-  compose logs frontend
-)
-```
+Anfragepfad, Query, Client-IP, Host, Header, Nutzdaten und Upstream-Adresse bleiben außerhalb des Logformats. Nginx verwirft weiterhin die rohen requestbezogenen Fehlerlogs des virtuellen Servers. Globale Start- und Konfigurationsmeldungen bleiben sichtbar. Die Axum-Request-ID und Axum-Metriken erfassen nur Anfragen, die das Backend verarbeitet. Der isolierte Stack-Test `make compose-e2e-tests` prüft einen DB-Ausfall mit Wiederherstellung und einen gestoppten Backend-Dienst mit synthetischen Anfragewerten. [NGINX-Protokollformate und Filter](https://nginx.org/en/docs/http/ngx_http_log_module.html)
 
 ## Datenbankschema
 

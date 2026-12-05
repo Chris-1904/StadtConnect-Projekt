@@ -8,6 +8,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --locked --release -p stadtconnect-server
 
 FROM alpine:3.23.7@sha256:ff7f0c727dd796aa36787bfcd9a64bf35a6ce72a73451b3359fde849b6703d63
+RUN apk upgrade --no-cache
 COPY --from=build /workspace/src/backend/target/release/stadtconnect-server /usr/local/bin/stadtconnect-server
 USER 65534:65534
 EXPOSE 8080

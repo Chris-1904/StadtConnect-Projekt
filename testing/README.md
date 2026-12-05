@@ -51,4 +51,4 @@ Die Fehlerweitergabe des gesamten Pflichtlaufs lässt sich auf dem Host mit `STA
 
 ## Optionale externe Prüfungen
 
-`npm --prefix StadtConnect run test:live` prüft echte CARTO-Kacheln im Browser und die Antworten von CARTO und Overpass. Verfügbarkeit, Antwortformate und Limits externer Dienste schwanken. Die lokalen Pflichtprüfungen simulieren Dienste und führen keine Live-Abfragen gegen CARTO oder Overpass aus. Abhängigkeiten und Container-Images können beim ersten Aufbau einen Netzzugriff erfordern.
+`npm --prefix StadtConnect run test:live` prüft echte CARTO-Kacheln im Browser und die Antworten von CARTO und Overpass. Die CARTO-Prüfungen benötigen `STADTCONNECT_CARTO_BROWSER_KEY` im Prozessumfeld. Die Overpass-Probe läuft auch ohne Karten-Schlüssel. Verfügbarkeit, Antwortformate und Limits externer Dienste schwanken. Die lokalen Pflichtprüfungen simulieren Dienste und führen keine Live-Abfragen gegen CARTO oder Overpass aus. Abhängigkeiten und Container-Images können beim ersten Aufbau einen Netzzugriff erfordern.

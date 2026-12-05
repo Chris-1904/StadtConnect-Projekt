@@ -43,12 +43,13 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 if [ "$suite" = integration ]; then
-    compose "$@" up -d --wait postgres
+    compose "$@" up -d --build --wait postgres
     address=$(compose "$@" port postgres 5432)
     STADTCONNECT_TEST_DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@$address/$POSTGRES_DB?sslmode=disable" \
         cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters \
         postgres_migration_seed_and_places_api -- --ignored
 else
+    export STADTCONNECT_CARTO_BROWSER_KEY=synthetic-browser-key
     compose "$@" up -d --build --wait
     address=$(compose "$@" port frontend 8080)
     npm --prefix StadtConnect run test:compose -- "http://$address"

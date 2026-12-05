@@ -20,9 +20,13 @@ for(const endpoint of endpoints){
 }
 let tilesOK=false;
 try{
+  const browserKey=process.env.STADTCONNECT_CARTO_BROWSER_KEY;
+  if(!browserKey)throw Error('STADTCONNECT_CARTO_BROWSER_KEY fehlt.');
   const template=source.match(/L\.tileLayer\('([^']+)'/)[1];
   const z=13,lat=49.458,lon=8.467,x=Math.floor((lon+180)/360*2**z),y=Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z);
-  const response=await fetch(template.replace('{z}',z).replace('{x}',x).replace('{y}',y),{signal:AbortSignal.timeout(15000)});
+  const tileUrl=new URL(template.replace('{z}',z).replace('{x}',x).replace('{y}',y));
+  tileUrl.searchParams.set('key',browserKey);
+  const response=await fetch(tileUrl,{signal:AbortSignal.timeout(15000)});
   report.tiles={host:new URL(template).hostname,status:response.status,type:response.headers.get('content-type'),bytes:(await response.arrayBuffer()).byteLength};console.log(report.tiles);
   tilesOK=response.ok&&/^image\/png(?:;|$)/i.test(report.tiles.type||'')&&report.tiles.bytes>0;
 }catch(e){report.tiles={error:e.name,detail:e.cause?.code||e.message};console.log(report.tiles)}

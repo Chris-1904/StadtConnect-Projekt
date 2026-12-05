@@ -98,7 +98,8 @@ Ein eindeutiger Datenbank-Constraint auf Treffen und Nutzer verhindert doppelte 
 |---|---|---|
 | Orte entdecken | Frontend fragt Backend nach Orten/Details und Kartenkacheln; Backend liest Katalog bzw. Kachel-Adapter; unbekannte Angaben bleiben unbekannt | 14–16 |
 | Treffen organisieren | REST → Meetings → Host-Berechtigung prüfen → Änderung/Absage speichern; Teilnahmeübersicht aus DB | 08–10, 13 |
-| Teilen / Kalender / Heute | Öffentlicher Detail-Link; Backend liefert Kalenderdatei; Datumsfilter anhand lokaler Zeitzone Europe/Berlin (Vorschlag) | 02, 11, 12 |
+| Kalenderdatum und „Heute“ (S1) | Datumsfilter anhand der Zeitzone Europe/Berlin (Vorschlag) | 02 |
+| Teilen und Kalenderexport (S4) | Öffentlicher Detail-Link; Backend liefert Kalenderdatei | 11, 12 |
 | Profil / Verifikation | Accounts prüft Identität, speichert Sichtbarkeit, erzeugt optional befristeten Bestätigungslink; Mail-Adapter versendet; öffentliche DTOs schließen E-Mail und Geburtsdatum aus | 20, 21 |
 | Treffen melden | Angemeldete Person sendet Begründung; Reporting speichert Meldung; Moderationsprozess bleibt offen | 23 |
 | Ortsimport | Geplanter serverseitiger Job → Overpass-Adapter → Prüfung und Aufbereitung → Katalog aktualisieren, Quelle und Abrufdatum speichern; bei Fehler letzten gültigen Katalog behalten | 17 |

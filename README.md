@@ -17,7 +17,7 @@
 
 Verwende Docker Engine unter Linux oder Docker Desktop mit Linux-Containern unter macOS beziehungsweise Windows mit WSL 2. Dein Host-Benutzer braucht Zugriff auf diese Docker-Installation. Die Image-Definition unterstützt AMD64 und ARM64. Öffne das Repository in VS Code mit der Erweiterung Dev Containers und wähle **Dev Containers: Reopen in Container**. Unter Windows das Repository aus einem WSL-2-Workspace öffnen. Beim ersten Start baut der Editor das Entwicklungsimage und installiert die Frontend-Testabhängigkeiten mit `npm ci`. Nach Änderungen an Image-Definition oder npm-Lockdatei den Container neu bauen.
 
-Das Image verwendet Debian 13, Rust und Cargo 1.100.1 mit rustfmt 1.11.0, Clippy 0.1.100, `llvm-tools-preview` (LLVM 23.1.5) und `cargo-llvm-cov` 0.9.3 sowie Node.js 24.22.2 mit npm 11.19.1. Python 3.13.5, Git 2.47.3, GNU Make 4.4.1, OpenSSL und die Browserbibliotheken stammen aus einem festen Debian-Paketstand. Docker CLI und der separate Docker Engine-Dienst verwenden 28.5.2 mit Compose v2.40.3 und Buildx 0.29.1. Das Image bringt außerdem das zu Playwright 1.65.2 passende Chromium mit. Die Versionsstände lassen sich im Container prüfen.
+Das Image verwendet Debian 13, Rust und Cargo 1.100.1 mit rustfmt 1.11.0, Clippy 0.1.100, `llvm-tools-preview` (LLVM 23.1.5) und `cargo-llvm-cov` 0.9.3 sowie Node.js 24.22.2 mit npm 11.19.1. Python 3.13.5, Git 2.47.3, GNU Make 4.4.1, OpenSSL und die Browserbibliotheken stammen aus einem festen Debian-Paketstand. Docker CLI und der separate Docker Engine-Dienst verwenden 29.10.1 mit Compose v5.8.0 und Buildx 0.39.1. Das Image bringt außerdem das zu Playwright 1.65.2 passende Chromium mit. Die Versionsstände lassen sich im Container prüfen.
 
 ```sh
 rustc --version
@@ -38,7 +38,7 @@ docker compose version
 
 Der Editor verbindet sich als Benutzer `vscode`. Die Gruppe `docker-access` (GID 29999) erhält über einen gemeinsamen Unix-Socket vollständigen Zugriff auf den **Docker-Dienst dieses Dev-Containers**. Dieser Dienst läuft privilegiert, damit er eigene Container starten kann. Das Privileg erweitert seinen Zugriff auf den Host-Kernel beziehungsweise die Docker-Desktop-VM. Verwende diese Umgebung mit vertrauenswürdigem Code und Images. Die Konfiguration bindet den Host-Docker-Socket nicht ein und veröffentlicht keine Docker-API über TCP. Docker Desktop muss privilegierte Container für diese Konfiguration zulassen. Der Workspace selbst läuft ohne privilegierten Modus. [Docker-Image und Berechtigungen](https://hub.docker.com/_/docker/)
 
-Der Dev-Container und sein Docker-Dienst teilen sich den Netzwerk-Namespace. Compose-Ports bleiben an dessen Loopback gebunden. Der Editor leitet Port 8000 an den lokalen Browser weiter. Wenn du `STADTCONNECT_FRONTEND_PORT` änderst, leite den gewählten Port im Editor manuell weiter. Docker-Images und benannte Datenbank-Volumes des inneren Dienstes bleiben im separaten Dev-Container-Volume `docker-state`. Derselbe Compose-Projektname auf dem Host und im Dev-Container bezeichnet zwei getrennte Umgebungen. Für bestehende Volumes die dazugehörigen Zugangsdaten beibehalten.
+Der Dev-Container und sein Docker-Dienst teilen sich den Netzwerk-Namespace. Compose-Ports bleiben an dessen Loopback gebunden. Der Editor leitet Port 8000 an den lokalen Browser weiter. Wenn du `STADTCONNECT_FRONTEND_PORT` änderst, leite den gewählten Port im Editor manuell weiter. Docker 29 verwendet hier weiter den klassischen Image-Store im separaten Dev-Container-Volume `docker-state`. Dort liegen die Images und benannten Datenbank-Volumes des inneren Dienstes. Derselbe Compose-Projektname auf dem Host und im Dev-Container bezeichnet zwei getrennte Umgebungen. Für bestehende Volumes die dazugehörigen Zugangsdaten beibehalten.
 
 Alternativ kannst du die Befehle auf dem Host ausführen. Dafür benötigst du Docker mit Compose ab v2.24.4, GNU Make, die in der Entwicklungsumgebung verwendete Rust-Toolchain mit rustfmt und Clippy, Node.js (Frontend-Mindestversion 20), npm, Python 3 und OpenSSL. Installiere die Frontend-Abhängigkeiten mit `npm --prefix StadtConnect ci`. Bei fehlendem System-Chromium installiere den Browser mit `npm --prefix StadtConnect run browser:install`. Die Befehle beginnen im Repository-Stamm. [Frontend-Testkonfiguration](StadtConnect/README.md#tests-und-wartung)
 
@@ -48,6 +48,8 @@ Für Coverage auf dem Host installiere das Werkzeug mit den LLVM-Komponenten der
 rustup component add llvm-tools-preview
 cargo install --locked cargo-llvm-cov --version 0.9.3
 ```
+
+Die Alpine-Builds für den Laufzeit-Stack und den inneren Docker-Dienst beziehen Paketkorrekturen aus den zur jeweiligen Basis gehörenden Alpine-Zweigen. Für einen frischen Paketstand die Images mit `docker compose build --no-cache` beziehungsweise `docker compose -f .devcontainer/compose.yaml build --no-cache` bauen. Bei Docker-Hub-Ratelimits für die Docker-CLI- und DinD-Basisimages akzeptiert der Dev-Build `--build-arg DOCKER_REGISTRY=mirror.gcr.io`. Beide Pfade verlangen dieselben erwarteten Image-Digests.
 
 ## Vollständigen Stack lokal starten
 
@@ -73,6 +75,7 @@ Bei einem vorhandenen PostgreSQL-Volume aus Phase 0.2 die zugehörigen Werte fü
 | `POSTGRES_DB` | `stadtconnect` | Initiale Datenbank und Datenbank für den Backend-Zugriff |
 | `STADTCONNECT_FRONTEND_PORT` | `8000` | Host-Port an `127.0.0.1`; bei Konflikt z. B. auf `8001` setzen |
 | `POSTGRES_TEST_PORT` | `55433` | Loopback-Port beim manuellen Start mit `compose.test.yaml`. `make integration-tests` weist einen freien Port dynamisch zu. |
+| `STADTCONNECT_CARTO_BROWSER_KEY` | leer | Optionaler, für Browser bestimmter CARTO-Basemaps-Schlüssel für den Demo-Kartenhintergrund. |
 
 Im Backend-Container stehen der Verbindungsendpunkt in `DATABASE_URL` und die Zugangsdaten in `PGUSER`, `PGDATABASE` und `PGPASSWORD`. Damit entfällt die URL-Kodierung des Compose-Passworts. `STADTCONNECT_HOST` und `STADTCONNECT_PORT` sind für Docker auf `0.0.0.0:8080` gesetzt. Beim eigenständigen Start mit Cargo gelten `127.0.0.1:8080` und eine verpflichtende `DATABASE_URL`.
 
@@ -84,7 +87,7 @@ make start
 make logs
 ```
 
-Im Browser `http://127.0.0.1:8000` öffnen. Nginx liefert die Oberfläche aus und leitet `/api/` an das Backend weiter. Der Browser-Prototyp verwendet weiterhin den mitgelieferten JavaScript-Katalog. Kartenkacheln benötigen bei regulärer Nutzung Internet.
+Im Browser `http://127.0.0.1:8000` öffnen. Nginx liefert die Oberfläche aus und leitet `/api/` an das Backend weiter. Der Browser-Prototyp verwendet den mitgelieferten JavaScript-Katalog. Der Kartenhintergrund benötigt Internet. CARTO kann bei fehlendem gültigem Schlüssel ein Wasserzeichen anzeigen. Für die lokale Vorschau ohne Wasserzeichen einen eigenen, möglichst auf den vorgesehenen Einsatz beschränkten CARTO-Browser-Schlüssel per Laufzeitvariable oder lokaler `.env` bereitstellen. Compose liefert den Schlüssel zur Laufzeit an den Browser. Das Feld ist für diesen explizit öffentlichen Schlüsseltyp vorgesehen. [CARTO-Basemaps-Schlüssel](https://carto.com/basemaps/apikey/)
 
 ```sh
 curl --fail --show-error http://127.0.0.1:8000/api/places
@@ -107,6 +110,8 @@ Der erste Befehl zeigt `X-Request-ID`. Dieselbe serverseitig erzeugte UUID v4 st
 
 Der interne Endpunkt `/metrics` liefert `stadtconnect_http_requests_total`, das Histogramm `stadtconnect_http_request_duration_seconds` und `stadtconnect_http_errors_total` für `4xx` und `5xx`. Healthchecks und Scrapes fließen in die Metriken ein. Der Backend-Port ist im Standard-Compose-Stack ohne Host-Port konfiguriert. Nginx beantwortet `/metrics` mit `404`, wie der letzte Befehl zeigt. [Metrik-Labels und Datenschutz](doc/current/README.md#http-logging-und-metriken)
 
+Nginx schreibt für `5xx` unter `/api/` einen JSON-Eintrag mit Status und Upstream-Laufzeiten. `docker compose logs --no-log-prefix frontend` zeigt auch Ausfälle, bei denen keine Antwort des Backends eingetroffen ist. [Proxy-Fehlerlogging](doc/current/README.md#betriebsfehler-am-nginx-proxy)
+
 `make stop` hält die Container an und erhält das Volume `postgres-data`. Für den nächsten Start dieselbe `.env` und denselben Compose-Projektnamen verwenden. Für einen bewusst getrennten Entwicklungsstack kann `COMPOSE_PROJECT_NAME` gesetzt werden. Bei parallelen Stacks jeweils einen freien Frontend-Port wählen.
 
 ### Frontend ohne Compose ansehen
@@ -122,7 +127,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory StadtConnect
 | Befehl | Funktion |
 |---|---|
 | `make help` | Zeigt die verfügbaren Ziele. |
-| `make build` | Baut die Frontend- und Backend-Images mit `docker compose build`. |
+| `make build` | Baut die Laufzeit-Images für Frontend, Backend und PostgreSQL mit `docker compose build`. |
 | `make start` | Startet den Entwicklungsstack im Hintergrund und wartet auf die Healthchecks. |
 | `make stop` | Hält die Dienste des Entwicklungsstacks an und bewahrt die Daten. |
 | `make logs` | Verfolgt die Ausgabe von Nginx, Axum und PostgreSQL bis `Ctrl+C`. |
@@ -138,9 +143,9 @@ Die beiden Docker-Testziele erzeugen jeweils einen eigenen Compose-Projektnamen 
 
 Öffne für den Coverage-Bericht `coverage/backend-unit/html/index.html`. Der maschinenlesbare Bericht liegt unter `coverage/backend-unit/llvm-cov.json`. Die Quote zählt ausführbare Zeilen aus den Bibliotheks-Unit-Tests des gesamten produktiven Core. Der Testplan beschreibt den Messbereich, ordnet jede Anforderung den Prüfungen zu und verlinkt die Code-Review-Checkliste. [Testpläne und Qualitätssicherung](testing/README.md)
 
-Die optionalen Tests gegen externe Live-Dienste laufen separat mit `npm --prefix StadtConnect run test:live`. Testausgaben und Coverage-Berichte sind von Git ausgeschlossen. Die Ziele `release`, `deploy` und `update` folgen in späteren Phasen. [Bekannte Fehler](testing/known-issues.md)
+Die optionalen Tests gegen externe Live-Dienste laufen separat mit `npm --prefix StadtConnect run test:live`. Für die CARTO-Tests muss `STADTCONNECT_CARTO_BROWSER_KEY` im Prozessumfeld gesetzt sein. Testausgaben und Coverage-Berichte sind von Git ausgeschlossen. Die Ziele `release`, `deploy` und `update` folgen in späteren Phasen. [Bekannte Fehler](testing/known-issues.md)
 
-[Codex-Arbeitsanweisungen](AGENTS.md) · [Ist-Architektur](doc/current/README.md) · [OpenAPI-Spezifikation](doc/current/openapi.yaml) · [arc42-Zielarchitektur](doc/target/README.md)
+[Codex-Arbeitsanweisungen](AGENTS.md) · [Ist-Architektur](doc/current/README.md) · [OpenAPI-Spezifikation](doc/current/openapi.yaml) · [arc42-Zielarchitektur](doc/target/README.md) · [Technische Abnahme Phase 0.7](testing/phase-0.7-abnahme.md)
 
 ## Bedienung
 

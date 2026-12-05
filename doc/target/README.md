@@ -1,6 +1,6 @@
 # StadtConnect Mannheim – Zielarchitektur
 
-Stand Phase 0.6 · Zusammengeführte Zielarchitektur · arc42 (Abschnitte 2, 5, 6, 7, 8, 9, 11)
+Stand Phase 0.7 · Zusammengeführte Zielarchitektur · arc42 (Abschnitte 2, 5, 6, 7, 8, 9, 11)
 
 Diese Dokumentation beschreibt den angestrebten Zustand und hält entschiedene Grundlagen der Foundation fest. S1 ist das MVP; S2–S8 sind geplante Erweiterungen. Grundlage: [funktionale Anforderungen](../../requirements/functional-requirements.md), [Use Cases](../../requirements/use-cases.puml), [Vertical Slices](../../plan/slices.md), [Harness](../../AGENTS.md) und Vorlesungen 06–09 (Boundary Conditions).
 

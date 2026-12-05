@@ -13,7 +13,7 @@ BACKEND_MIN_COVERAGE := 80
 help:                ## Verfügbare Ziele anzeigen
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  make %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build:               ## Frontend- und Backend-Images mit Compose bauen
+build:               ## Laufzeit-Images mit Compose bauen
 	docker compose build
 
 start:               ## Entwicklungsstack starten und auf Healthchecks warten

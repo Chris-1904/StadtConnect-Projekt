@@ -9,12 +9,16 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(10_000);
     const errors = [];
+    const tileKeys = [];
     page.on('pageerror', error => errors.push(error.message));
 
-    await page.route('https://basemaps.cartocdn.com/**', route => route.fulfill({
-      contentType: 'image/png',
-      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
-    }));
+    await page.route('https://basemaps.cartocdn.com/**', route => {
+      tileKeys.push(new URL(route.request().url()).searchParams.get('key'));
+      return route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
+      });
+    });
 
     const document = await page.goto(origin, { waitUntil: 'domcontentloaded' });
     assert.equal(document.status(), 200);
@@ -22,6 +26,8 @@ async function main() {
     const places = page.locator('.place-row');
     await places.first().waitFor();
     assert.equal(await places.count(), 25);
+    await page.waitForFunction(() => document.querySelector('.leaflet-tile-loaded'));
+    assert.ok(tileKeys.length > 0 && tileKeys.every(key => key === 'synthetic-browser-key'));
 
     const firstPlace = places.first();
     const name = await firstPlace.locator('.place-name').innerText();
