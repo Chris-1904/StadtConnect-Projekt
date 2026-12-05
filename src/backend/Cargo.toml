@@ -7,9 +7,13 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace.dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+prometheus = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 sqlx = { version = "0.8.6", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "chrono", "json", "migrate", "macros"] }
 tokio = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json"] }
+uuid = { version = "1", features = ["v4"] }

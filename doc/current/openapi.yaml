@@ -1,8 +1,8 @@
 openapi: 3.1.2
 info:
   title: StadtConnect Mannheim API
-  version: 0.3.0
-  description: Der lokale Compose-Stack stellt die fachliche API über Nginx bereit. Liveness und Readiness sind direkt am Backend erreichbar.
+  version: 0.5.0
+  description: Der lokale Compose-Stack stellt die fachliche API über Nginx bereit. Liveness, Readiness und Metriken sind direkt am Backend erreichbar. Für jede vom Backend verarbeitete Anfrage erzeugt es eine neue Request-ID und gibt sie als X-Request-ID zurück.
 servers:
   - url: http://127.0.0.1:8000
     description: Lokaler Compose-Frontend-Port bei Standardkonfiguration.
@@ -18,6 +18,9 @@ paths:
       responses:
         '200':
           description: Der HTTP-Server kann Anfragen beantworten.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -34,6 +37,9 @@ paths:
       responses:
         '200':
           description: Der HTTP-Server kann Anfragen beantworten.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
   /ready:
     servers:
       - url: http://backend:8080
@@ -45,6 +51,9 @@ paths:
       responses:
         '200':
           description: Die Datenbankabfrage war erfolgreich.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -57,6 +66,9 @@ paths:
                     const: ready
         '503':
           description: Die Datenbankabfrage ist fehlgeschlagen oder hat das Zeitlimit überschritten.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -73,8 +85,51 @@ paths:
       responses:
         '200':
           description: Die Datenbankabfrage war erfolgreich.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
         '503':
           description: Die Datenbankabfrage ist fehlgeschlagen oder hat das Zeitlimit überschritten.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+  /metrics:
+    servers:
+      - url: http://backend:8080
+        description: Internes Backend im Compose-Netzwerk.
+    get:
+      operationId: getMetrics
+      summary: HTTP-Metriken des Backend-Prozesses abrufen
+      description: Liefert Counter und Histogramme im Prometheus-Textformat 0.0.4. Der Endpunkt ist für das interne Compose-Netz vorgesehen.
+      responses:
+        '200':
+          description: Die Metriken wurden ausgegeben.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            'text/plain; version=0.0.4':
+              schema:
+                type: string
+        '500':
+          description: Die Metriken konnten nicht ausgegeben werden.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+    head:
+      operationId: headMetrics
+      summary: Status des Metrikexports ohne Antwortkörper abrufen
+      responses:
+        '200':
+          description: Die Metriken sind verfügbar.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+        '500':
+          description: Die Metriken konnten nicht ausgegeben werden.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
   /api/places:
     get:
       operationId: listPlaces
@@ -83,6 +138,9 @@ paths:
       responses:
         '200':
           description: Die gespeicherten Orte, bei leerem Katalog ein leeres Array.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -91,6 +149,9 @@ paths:
                   $ref: '#/components/schemas/Place'
         '500':
           description: Die gespeicherten Orte konnten wegen eines internen Fehlers nicht gelesen werden.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -103,6 +164,9 @@ paths:
                     const: places_read_failed
         '503':
           description: Die Datenbank ist für diese Anfrage nicht verfügbar.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -119,11 +183,27 @@ paths:
       responses:
         '200':
           description: Die Orte waren lesbar.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
         '500':
           description: Interner Lesefehler.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
         '503':
           description: Die Datenbank ist für diese Anfrage nicht verfügbar.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
 components:
+  headers:
+    RequestId:
+      description: Vom Backend erzeugte UUID v4. Ein mitgesendeter gleichnamiger Header wird ersetzt.
+      required: true
+      schema:
+        type: string
+        format: uuid
   schemas:
     Place:
       type: object

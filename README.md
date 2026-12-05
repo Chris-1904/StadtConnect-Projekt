@@ -80,10 +80,22 @@ Im Browser `http://127.0.0.1:8000` öffnen. Nginx liefert die Oberfläche aus un
 curl --fail --show-error http://127.0.0.1:8000/api/places
 docker compose exec -T backend wget -qO- http://127.0.0.1:8080/health
 docker compose exec -T backend wget -qO- http://127.0.0.1:8080/ready
-make stop
 ```
 
 Ein frisch initialisiertes Volume enthält 25 reale Orte. `/health` meldet die Liveness des HTTP-Listeners. `/ready` meldet `200` bei erfolgreicher Datenbankabfrage und `503` bei einem Datenbankfehler. Beide Prüfpfade sind direkt im Backend-Container erreichbar. `/api/places` liefert bei fehlender Datenbankverbindung ebenfalls `503`.
+
+### Request-ID, Logs und Metriken prüfen
+
+```sh
+curl -fsSI http://127.0.0.1:8000/api/places
+docker compose logs --no-log-prefix backend
+docker compose exec -T backend wget -qO- http://127.0.0.1:8080/metrics
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/metrics
+```
+
+Der erste Befehl zeigt `X-Request-ID`. Dieselbe serverseitig erzeugte UUID v4 steht im JSON-Log unter `fields.request_id`. Jede abgeschlossene Backend-Anfrage erhält einen Eintrag mit `method`, `route`, `status` und `duration_ms`. Als `route` verwendet das Backend die registrierte Routenvorlage oder `unmatched`. Startmeldungen und HTTP-Ereignisse gehen auf stdout, Startfehler als JSON auf stderr.
+
+Der interne Endpunkt `/metrics` liefert `stadtconnect_http_requests_total`, das Histogramm `stadtconnect_http_request_duration_seconds` und `stadtconnect_http_errors_total` für `4xx` und `5xx`. Healthchecks und Scrapes fließen in die Metriken ein. Der Backend-Port ist im Standard-Compose-Stack ohne Host-Port konfiguriert. Nginx beantwortet `/metrics` mit `404`, wie der letzte Befehl zeigt. [Metrik-Labels und Datenschutz](doc/current/README.md#http-logging-und-metriken)
 
 `make stop` hält die Container an und erhält das Volume `postgres-data`. Für den nächsten Start dieselbe `.env` und denselben Compose-Projektnamen verwenden. Für einen bewusst getrennten Entwicklungsstack kann `COMPOSE_PROJECT_NAME` gesetzt werden. Bei parallelen Stacks jeweils einen freien Frontend-Port wählen.
 
@@ -108,10 +120,10 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory StadtConnect
 | `make format` | Formatiert den Rust-Workspace mit rustfmt. |
 | `make unit-tests` | Startet die regulären Cargo-Workspace-Tests sowie die bestehenden Node.js- und Python-Testgruppen. |
 | `make integration-tests` | Startet eine flüchtige PostgreSQL-Instanz und prüft Migration, Seed, Readiness und API über den bestehenden SQLx-Integrationstest. |
-| `make e2e-tests` | Führt die lokalen Playwright-Tests aus und prüft danach die echte Compose-Anwendung im Browser. |
+| `make e2e-tests` | Führt die lokalen Playwright-Tests aus und prüft Browser, Logs, Metriken und Healthchecks am Compose-Stack. |
 | `make test` | Führt die Unit-, Integrations- und End-to-End-Ziele aus. |
 
-Die beiden Docker-Testziele erzeugen jeweils einen eigenen Compose-Projektnamen und ein zufälliges Testpasswort. Sie benutzen freie Loopback-Ports und halten die Testdatenbank im Arbeitsspeicher. Nach dem Lauf entfernen sie die Container, Netzwerke und lokal gebauten Image-Tags des Testprojekts. Sie verwenden keine Entwicklungszugangsdaten und löschen keine Docker-Volumes. Für den Compose-Smoke-Test laufen Nginx, Axum und PostgreSQL vollständig. Playwright öffnet Karte und Ortsdetails und ruft die 25 realen Orte über `/api/places` unter derselben Origin ab. Die externen Kartenbilder werden durch Testbilder ersetzt.
+Die beiden Docker-Testziele erzeugen jeweils einen eigenen Compose-Projektnamen und ein zufälliges Testpasswort. Sie benutzen freie Loopback-Ports und halten die Testdatenbank im Arbeitsspeicher. Nach dem Lauf entfernen sie die Container, Netzwerke und lokal gebauten Image-Tags des Testprojekts. Sie verwenden keine Entwicklungszugangsdaten und löschen keine Docker-Volumes. Für den Compose-Smoke-Test laufen Nginx, Axum und PostgreSQL vollständig. Playwright öffnet Karte und Ortsdetails und ruft die 25 realen Orte über `/api/places` unter derselben Origin ab. Die externen Kartenbilder werden durch Testbilder ersetzt. Die anschließende Betriebsprüfung korreliert HTTP-Antworten und JSON-Logs, prüft Metrikänderungen und pausiert ausschließlich die flüchtige PostgreSQL-Testinstanz, um Ausfall und Wiederherstellung zu prüfen.
 
 Die optionalen Tests gegen externe Live-Dienste laufen separat mit `npm --prefix StadtConnect run test:live`. Testausgaben liegen unter `StadtConnect/tests/artifacts/` und sind von Git ausgeschlossen. Die Coverage-Messung sowie die Ziele `release`, `deploy` und `update` folgen in späteren Phasen.
 

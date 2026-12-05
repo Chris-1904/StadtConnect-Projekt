@@ -18,6 +18,9 @@ use stadtconnect_core::{
 };
 use tokio::net::TcpListener;
 
+mod observability;
+pub use observability::REQUEST_LOG_TARGET;
+
 pub async fn serve(listener: TcpListener, app: Router) -> io::Result<()> {
     axum::serve(listener, app).await
 }
@@ -28,14 +31,15 @@ where
     P: Fn() -> F + Clone + Send + Sync + 'static,
     F: Future<Output = bool> + Send,
 {
-    Router::new()
+    let app = Router::new()
         .route("/health", get(health))
         .route(
             "/ready",
             get(move || async move { readiness(database_is_ready().await) }),
         )
         .route("/api/places", get(places::<L>))
-        .with_state(Arc::new(use_case))
+        .with_state(Arc::new(use_case));
+    observability::instrument(app)
 }
 
 async fn health() -> Json<Value> {

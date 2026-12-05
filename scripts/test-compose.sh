@@ -52,4 +52,6 @@ else
     compose "$@" up -d --build --wait
     address=$(compose "$@" port frontend 8080)
     npm --prefix StadtConnect run test:compose -- "http://$address"
+    python3 scripts/test-observability.py "http://$address" \
+        docker compose --env-file /dev/null --project-name "$project" "$@"
 fi

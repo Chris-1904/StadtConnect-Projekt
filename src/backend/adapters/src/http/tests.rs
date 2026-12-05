@@ -1,6 +1,10 @@
+use std::collections::HashSet;
+
 use axum::{
+    Router,
     body::{Body, to_bytes},
     http::{Method, Request, StatusCode, header},
+    routing::get,
 };
 use serde_json::{Value, json};
 use stadtconnect_core::{
@@ -8,6 +12,7 @@ use stadtconnect_core::{
     ports::{ListPlaces, PlaceReadError},
 };
 use tower::ServiceExt;
+use uuid::{Uuid, Version};
 
 const OPENAPI: &str = include_str!("../../../../../doc/current/openapi.yaml");
 
@@ -209,4 +214,148 @@ async fn post_places_is_rejected() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn request_ids_are_generated_for_success_and_error_responses() {
+    let app = router(Catalog(Err(PlaceReadError::ReadFailed)));
+    let spec: Value = yaml_serde::from_str(OPENAPI).unwrap();
+    assert_eq!(
+        spec["components"]["headers"]["RequestId"]["schema"]["format"],
+        "uuid"
+    );
+    let mut ids = HashSet::new();
+
+    for (method, path, status) in [
+        (Method::GET, "/health", 200),
+        (Method::HEAD, "/health", 200),
+        (Method::GET, "/ready", 503),
+        (Method::GET, "/api/places", 500),
+        (Method::POST, "/api/places", 405),
+        (Method::GET, "/unknown", 404),
+        (Method::GET, "/metrics", 200),
+        (Method::HEAD, "/metrics", 200),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(&method)
+                    .uri(path)
+                    .header("x-request-id", "client-value")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        let id = Uuid::parse_str(response.headers()["x-request-id"].to_str().unwrap()).unwrap();
+        assert_eq!(id.get_version(), Some(Version::Random));
+        assert!(ids.insert(id));
+
+        if status != 404 && status != 405 {
+            let operation = method.as_str().to_ascii_lowercase();
+            assert_eq!(
+                spec["paths"][path][operation]["responses"][status.to_string()]["headers"]["X-Request-ID"]
+                    ["$ref"],
+                "#/components/headers/RequestId"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn metrics_use_route_templates_and_bounded_methods() {
+    let app = super::observability::instrument(
+        Router::new().route("/sample/{id}", get(|| async { StatusCode::NO_CONTENT })),
+    );
+    for id in 0..10 {
+        for (method, uri, status) in [
+            (
+                "GET".to_owned(),
+                format!("/sample/private-id-{id}?email=private-query"),
+                204,
+            ),
+            ("GET".to_owned(), format!("/unknown/private-id-{id}"), 404),
+            (format!("PRIVATE-METHOD-{id}"), "/sample/known".into(), 405),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method.as_str())
+                        .uri(uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+        }
+    }
+
+    let response = app
+        .clone()
+        .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/plain; version=0.0.4"
+    );
+    let body = to_bytes(response.into_body(), 8192).await.unwrap();
+    let metrics = std::str::from_utf8(&body).unwrap();
+    assert_eq!(
+        metrics
+            .lines()
+            .filter(|line| line.starts_with("stadtconnect_http_requests_total{"))
+            .count(),
+        3
+    );
+    for line in [
+        "# TYPE stadtconnect_http_requests_total counter",
+        "# TYPE stadtconnect_http_request_duration_seconds histogram",
+        "# TYPE stadtconnect_http_errors_total counter",
+        "stadtconnect_http_requests_total{method=\"GET\",route=\"/sample/{id}\",status=\"204\"} 10",
+        "stadtconnect_http_requests_total{method=\"GET\",route=\"unmatched\",status=\"404\"} 10",
+        "stadtconnect_http_requests_total{method=\"OTHER\",route=\"/sample/{id}\",status=\"405\"} 10",
+        "stadtconnect_http_errors_total{method=\"GET\",route=\"unmatched\",status_class=\"4xx\"} 10",
+        "stadtconnect_http_request_duration_seconds_count{method=\"GET\",route=\"/sample/{id}\"} 10",
+    ] {
+        assert!(metrics.lines().any(|actual| actual == line), "{line}");
+    }
+    for private in [
+        "private-id",
+        "private-query",
+        "PRIVATE-METHOD",
+        "request_id",
+    ] {
+        assert!(!metrics.contains(private));
+    }
+
+    let response = app
+        .oneshot(Request::head("/metrics").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/plain; version=0.0.4"
+    );
+    assert!(
+        to_bytes(response.into_body(), 8192)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let spec: Value = yaml_serde::from_str(OPENAPI).unwrap();
+    let path = &spec["paths"]["/metrics"];
+    assert_eq!(path["servers"][0]["url"], "http://backend:8080");
+    assert_eq!(
+        path["get"]["responses"]["200"]["content"]["text/plain; version=0.0.4"]["schema"]["type"],
+        "string"
+    );
+    assert!(path["head"]["responses"]["200"].get("content").is_none());
 }
