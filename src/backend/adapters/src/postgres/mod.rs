@@ -43,6 +43,14 @@ pub async fn initialize(pool: &PgPool) -> Result<u64, InitError> {
     seed_places(pool, CATALOG).await
 }
 
+pub async fn is_ready(pool: &PgPool) -> bool {
+    let query = sqlx::query("SELECT 1").execute(pool);
+    matches!(
+        tokio::time::timeout(DATABASE_TIMEOUT, query).await,
+        Ok(Ok(_))
+    )
+}
+
 async fn seed_places(pool: &PgPool, catalog: &str) -> Result<u64, InitError> {
     validate_seed(catalog)?;
 

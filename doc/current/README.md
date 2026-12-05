@@ -4,14 +4,21 @@
 
 ```mermaid
 flowchart LR
-    Browser --> Prototyp[Browser-Prototyp]
-    Client[HTTP-Client] -->|GET und HEAD| Backend[Rust-Backend]
+    Browser -->|HTML, CSS, JS| Frontend[Nginx / Frontend]
+    Client[HTTP-Client] -->|REST unter /api/| Frontend
+    Frontend -->|HTTP mit unverändertem /api/-Pfad| Backend[Rust-Backend]
     Backend -->|SQLx| DB[(PostgreSQL)]
 ```
 
-Der Browser-Prototyp unter `StadtConnect/` nutzt seine lokalen Daten und Demo-Funktionen. In Phase 0.2 stellt das eigenständig laufende Backend den geprüften Ortskatalog für FR-14 bereit. Damit steht die Auswahlgrundlage für FR-07 im geplanten ersten Vertical Slice zur Verfügung. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
+Seit Phase 0.3 startet Docker Compose alle drei Systembausteine. Nginx stellt die REST API und den Browser-Prototyp unter derselben Origin bereit. Der Prototyp unter `StadtConnect/` nutzt seine lokalen Daten und Demo-Funktionen. Das Rust-Backend stellt den geprüften Ortskatalog für FR-14 und damit die Auswahlgrundlage für FR-07 im ersten geplanten Vertical Slice bereit. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
 
-## Ebene 2 – Backend-Bausteine
+## Ebene 2 – Frontend- und Backend-Bausteine
+
+| Frontend-Baustein | Verantwortung |
+|---|---|
+| Nginx | Liefert das statische Webverzeichnis aus. Verwendet Docker-DNS für den Backend-Dienst und leitet `/api/` mitsamt Präfix an ihn weiter. |
+| Browser-Prototyp | `index.html`, `styles.css` und `app.js` bilden Navigation, Oberfläche und lokale Demo-Abläufe. |
+| Karte und Ortsdaten | `geo.js`, `place-info.js`, `place-data.js` und `data/catalog.js` liefern Geometrie, Ortsinformationen und Katalogdaten. Leaflet, MarkerCluster und die in der Oberfläche verlinkten Quellenangaben werden lokal ausgeliefert. |
 
 ```mermaid
 flowchart LR
@@ -30,7 +37,7 @@ flowchart LR
 | Baustein | Verantwortung |
 |---|---|
 | `server` | Liest die Umgebung, verbindet sich mit PostgreSQL, initialisiert die Datenbank und verdrahtet Adapter und Anwendungsfall. |
-| `adapters::http` | Setzt den REST-Vertrag mit Axum um, bildet Fachobjekte auf JSON-Antworten ab und übersetzt Fehler in HTTP-Statuscodes. |
+| `adapters::http` | Setzt den REST-Vertrag mit Axum um, bildet Fachobjekte auf JSON-Antworten ab und übersetzt Fehler in HTTP-Statuscodes. Stellt Liveness und Readiness als Betriebsendpunkte bereit. |
 | `core::ports` | Definiert den eingehenden Port `ListPlaces`, den ausgehenden Leseport `PlaceRepository` und die Fehlerarten des Lesezugriffs. |
 | `core::application` | Der Anwendungsfall `ListCatalogPlaces` liest den Katalog über den Repository-Port. |
 | `core::domain` | Modelliert Ortsidentität, Lage, Kategorien und Herkunft mit `Place` und `PlaceSource`. Quellenabhängige Geometrien und Detailfelder behalten ihre JSON-Struktur. |
@@ -41,8 +48,9 @@ Crate-Abhängigkeiten führen von `server` zu `adapters` und `core` sowie von `a
 ## Initialisierung und Laufzeit
 
 1. Der Composition Root liest `DATABASE_URL`, `STADTCONNECT_HOST` und `STADTCONNECT_PORT`. SQLx baut einen Pool mit bis zu fünf Verbindungen und einer Wartezeit von bis zu drei Sekunden pro Verbindungsbezug auf.
-2. SQLx führt die eingebetteten, versionierten Migrationen aus `src/backend/adapters/migrations/` aus. Die Datenbank protokolliert Version, Prüfsumme und Ergebnis in `_sqlx_migrations`. Der Initialimport liest die beim Build eingebetteten `items` aus `StadtConnect/data/catalog.json`. Er prüft Schemaversion, Anzahl, Eindeutigkeit der IDs und `real`. Ein parametriertes SQL-Statement fügt die 25 Datensätze atomar ein. Der Primärschlüssel und `ON CONFLICT (id) DO NOTHING` schützen auch bei überlappenden Starts. Bei einem erneuten Lauf bleiben vorhandene Datensätze erhalten und fehlende IDs werden ergänzt.
-3. Der HTTP-Listener startet nach erfolgreicher Initialisierung. Fehlt die Verbindungs-URL oder scheitert die Initialisierung, beendet sich das Backend mit einem Fehler. Im laufenden Betrieb liefert `GET /api/places` den sortierten Datenbankbestand mit `200`, bei Verbindungsverlust oder Zeitüberschreitung `503` und bei anderen Lesefehlern `500`. `HEAD /api/places` liefert denselben Status ohne Antwortkörper. `GET /health` und `HEAD /health` zeigen die Erreichbarkeit des HTTP-Prozesses an.
+2. SQLx führt die eingebetteten, versionierten Migrationen aus `src/backend/adapters/migrations/` unter einer PostgreSQL-Advisory-Sperre aus. Die Datenbank protokolliert Version, Prüfsumme und Ergebnis in `_sqlx_migrations`. Der Initialimport liest die beim Build eingebetteten `items` aus `StadtConnect/data/catalog.json`. Er prüft Schemaversion, Anzahl, Eindeutigkeit der IDs und `real`. Ein parametriertes SQL-Statement fügt die 25 Datensätze atomar ein. Der Primärschlüssel und `ON CONFLICT (id) DO NOTHING` schützen auch bei überlappenden Starts. Bei einem erneuten Lauf bleiben vorhandene Datensätze erhalten und fehlende IDs werden ergänzt.
+3. Der HTTP-Listener startet nach erfolgreicher Initialisierung. Fehlt die Verbindungs-URL oder scheitert die Initialisierung, beendet sich das Backend mit einem Fehler. Compose startet es bei einem Prozessfehler erneut. Im laufenden Betrieb liefert `GET /api/places` den sortierten Datenbankbestand mit `200`, bei Verbindungsverlust oder Zeitüberschreitung `503` und bei anderen Lesefehlern `500`. `HEAD /api/places` liefert denselben Status ohne Antwortkörper.
+4. `GET /health` liefert `200` mit `{"status":"ok"}`, solange der HTTP-Listener antwortet. `GET /ready` führt `SELECT 1` über denselben Pool wie der Ortsendpunkt aus. Die Abfrage hat einschließlich Verbindungsbezug ein Zeitlimit von drei Sekunden. Sie liefert `200` mit `{"status":"ready"}` oder `503` mit `{"status":"not_ready"}`. `HEAD` liefert jeweils den Status ohne Antwortkörper.
 
 ## Datenbankschema
 
@@ -63,4 +71,20 @@ Der Import übernimmt die Ortsdaten feldgetreu. Fehlende optionale Felder bleibe
 
 ## Lokale Verteilung
 
-`compose.yaml` startet PostgreSQL 17 mit einem Healthcheck und einem projektspezifischen Volume. Der Datenbank-Port und der Standard-HTTP-Port sind lokal an `127.0.0.1` gebunden. Der Integrationstest nutzt ein eigenes Schema und kann über ein separates Compose-Projekt mit einem anderen Host-Port laufen. Start, Stopp, Konfiguration und Prüfungen sind in der Projekt-README beschrieben. [Lokaler Betrieb](../../README.md#rust-backend-lokal-starten-und-prüfen)
+```mermaid
+flowchart LR
+    Host[Browser oder curl] -->|127.0.0.1:8000| F[frontend / Nginx :8080]
+    F -->|proxy / HTTP :8080| B[backend / Axum :8080]
+    B -->|data / TCP :5432| P[(postgres / PostgreSQL 17)]
+    P --- V[(postgres-data)]
+```
+
+`proxy` verbindet Nginx und Axum. Das interne Netzwerk `data` verbindet Axum und PostgreSQL. Die Standardkonfiguration veröffentlicht den Frontend-Port auf der Loopback-Adresse. PostgreSQL behält das Volume `postgres-data` an `/var/lib/postgresql/data`. Das Test-Overlay nutzt zusätzlich `test-access`, damit die Integrationstests PostgreSQL über einen separaten Loopback-Port erreichen.
+
+| Dienst | Docker-Healthcheck | Startbedingung |
+|---|---|---|
+| `postgres` | Authentifizierte TCP-Abfrage `SELECT 1` in der konfigurierten Datenbank | – |
+| `backend` | `GET /ready` im Container | PostgreSQL ist `healthy` |
+| `frontend` | `GET /index.html` im Container | Backend ist `healthy` |
+
+Die Startbedingungen gelten beim Start durch Compose. Bei einem späteren Datenbankausfall bleibt Nginx verfügbar, und der Backend-Healthcheck schlägt bis zur Wiederherstellung fehl. Nginx und Axum laufen unprivilegiert mit schreibgeschütztem Root-Dateisystem. Nginx verwendet `/tmp` als flüchtigen Speicher. Docker leitet Stoppsignale über seinen Init-Prozess an Axum weiter. Der PostgreSQL-Entrypoint richtet bei Bedarf die Dateirechte ein und startet den Datenbankserver als Benutzer `postgres`. [Lokaler Betrieb](../../README.md#vollständigen-stack-lokal-starten) · [arc42-Verteilungssicht](../target/07-deployment-view.md)

@@ -41,5 +41,10 @@ async fn run() -> io::Result<()> {
     })?;
 
     println!("StadtConnect-Server lauscht auf http://{address}");
-    http::serve(listener, ListCatalogPlaces::new(PostgresPlaces::new(pool))).await
+    let places = ListCatalogPlaces::new(PostgresPlaces::new(pool.clone()));
+    let app = http::router(places, move || {
+        let pool = pool.clone();
+        async move { postgres::is_ready(&pool).await }
+    });
+    http::serve(listener, app).await
 }

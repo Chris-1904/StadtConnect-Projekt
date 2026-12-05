@@ -1,12 +1,20 @@
 openapi: 3.1.2
 info:
   title: StadtConnect Mannheim API
-  version: 0.2.0
+  version: 0.3.0
+  description: Der lokale Compose-Stack stellt die fachliche API über Nginx bereit. Liveness und Readiness sind direkt am Backend erreichbar.
+servers:
+  - url: http://127.0.0.1:8000
+    description: Lokaler Compose-Frontend-Port bei Standardkonfiguration.
 paths:
   /health:
+    servers:
+      - url: http://backend:8080
+        description: Internes Backend im Compose-Netzwerk.
     get:
       operationId: getHealth
-      summary: HTTP-Bereitschaft des Backends prüfen
+      summary: Liveness des HTTP-Servers prüfen
+      description: Diese Prüfung benötigt keine Datenbankverbindung.
       responses:
         '200':
           description: Der HTTP-Server kann Anfragen beantworten.
@@ -22,10 +30,51 @@ paths:
                     const: ok
     head:
       operationId: headHealth
-      summary: HTTP-Bereitschaft ohne Antwortkörper prüfen
+      summary: Liveness ohne Antwortkörper prüfen
       responses:
         '200':
           description: Der HTTP-Server kann Anfragen beantworten.
+  /ready:
+    servers:
+      - url: http://backend:8080
+        description: Internes Backend im Compose-Netzwerk.
+    get:
+      operationId: getReadiness
+      summary: Datenbankbezogene Readiness des Backends prüfen
+      description: Nach abgeschlossener Initialisierung prüft das Backend die Datenbank mit einer SQL-Abfrage. Die gesamte Prüfung hat ein Zeitlimit von drei Sekunden.
+      responses:
+        '200':
+          description: Die Datenbankabfrage war erfolgreich.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ready
+        '503':
+          description: Die Datenbankabfrage ist fehlgeschlagen oder hat das Zeitlimit überschritten.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: not_ready
+    head:
+      operationId: headReadiness
+      summary: Readiness ohne Antwortkörper prüfen
+      responses:
+        '200':
+          description: Die Datenbankabfrage war erfolgreich.
+        '503':
+          description: Die Datenbankabfrage ist fehlgeschlagen oder hat das Zeitlimit überschritten.
   /api/places:
     get:
       operationId: listPlaces

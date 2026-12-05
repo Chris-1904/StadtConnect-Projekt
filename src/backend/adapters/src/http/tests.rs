@@ -9,8 +9,6 @@ use stadtconnect_core::{
 };
 use tower::ServiceExt;
 
-use super::router;
-
 const OPENAPI: &str = include_str!("../../../../../doc/current/openapi.yaml");
 
 struct Catalog(Result<(), PlaceReadError>);
@@ -19,6 +17,10 @@ impl ListPlaces for Catalog {
     async fn list_places(&self) -> Result<Vec<Place>, PlaceReadError> {
         self.0.map(|()| Vec::new())
     }
+}
+
+fn router(catalog: Catalog) -> axum::Router {
+    super::router(catalog, || async { false })
 }
 
 #[tokio::test]
@@ -74,6 +76,47 @@ async fn post_health_is_rejected() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn get_and_head_readiness_match_openapi() {
+    let spec: Value = yaml_serde::from_str(OPENAPI).unwrap();
+    let path = &spec["paths"]["/ready"];
+
+    for (ready, status, code, message) in [
+        (true, StatusCode::OK, "200", "ready"),
+        (false, StatusCode::SERVICE_UNAVAILABLE, "503", "not_ready"),
+    ] {
+        let app = super::router(Catalog(Ok(())), move || async move { ready });
+        let response = app
+            .clone()
+            .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        let body = to_bytes(response.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({"status": message})
+        );
+        let schema = &path["get"]["responses"][code]["content"]["application/json"]["schema"];
+        assert_eq!(schema["required"], json!(["status"]));
+        assert_eq!(schema["properties"]["status"]["const"], message);
+
+        let response = app
+            .oneshot(Request::head("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        assert!(
+            to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(path["head"]["responses"][code]["description"].is_string());
+    }
 }
 
 #[tokio::test]

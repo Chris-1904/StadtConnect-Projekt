@@ -69,7 +69,14 @@ async fn postgres_migration_seed_and_places_api() {
         .expect("gültige Test-URL")
         .options([("search_path", schema.as_str())]);
     let pool = PgPoolOptions::new().connect_with(options).await.unwrap();
-    let app = http::router(ListCatalogPlaces::new(PostgresPlaces::new(pool.clone())));
+    let readiness_pool = pool.clone();
+    let app = http::router(
+        ListCatalogPlaces::new(PostgresPlaces::new(pool.clone())),
+        move || {
+            let pool = readiness_pool.clone();
+            async move { is_ready(&pool).await }
+        },
+    );
 
     assert_eq!(
         get_places(&app, StatusCode::INTERNAL_SERVER_ERROR).await,
@@ -151,7 +158,12 @@ async fn postgres_migration_seed_and_places_api() {
     assert_eq!(get_places(&app, StatusCode::OK).await, json!(expected));
     assert_eq!(initialize(&pool).await.unwrap(), 0);
 
+    assert_eq!(readiness_status(&app).await, StatusCode::OK);
     pool.close().await;
+    assert_eq!(
+        readiness_status(&app).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
     assert_eq!(
         get_places(&app, StatusCode::SERVICE_UNAVAILABLE).await,
         json!({"error": "places_unavailable"})
@@ -167,6 +179,14 @@ async fn postgres_migration_seed_and_places_api() {
         .execute(&admin)
         .await
         .unwrap();
+}
+
+async fn readiness_status(app: &Router) -> StatusCode {
+    app.clone()
+        .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+        .status()
 }
 
 fn assert_place_contract(places: &[Value]) {

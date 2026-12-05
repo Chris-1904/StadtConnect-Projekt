@@ -1,0 +1,9 @@
+# Optionaler Loopback-Zugriff für die Rust-Integrationstests vom Host.
+services:
+  postgres:
+    networks: [test-access]
+    ports:
+      - "127.0.0.1:${POSTGRES_TEST_PORT:-55433}:5432"
+
+networks:
+  test-access:

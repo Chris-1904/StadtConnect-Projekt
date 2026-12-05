@@ -1,6 +1,6 @@
 //! Eingehender HTTP-Adapter mit Axum.
 
-use std::{io, sync::Arc};
+use std::{future::Future, io, sync::Arc};
 
 use axum::{
     Json, Router,
@@ -18,19 +18,39 @@ use stadtconnect_core::{
 };
 use tokio::net::TcpListener;
 
-pub async fn serve(listener: TcpListener, use_case: impl ListPlaces + 'static) -> io::Result<()> {
-    axum::serve(listener, router(use_case)).await
+pub async fn serve(listener: TcpListener, app: Router) -> io::Result<()> {
+    axum::serve(listener, app).await
 }
 
-pub fn router<L: ListPlaces + 'static>(use_case: L) -> Router {
+pub fn router<L, P, F>(use_case: L, database_is_ready: P) -> Router
+where
+    L: ListPlaces + 'static,
+    P: Fn() -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = bool> + Send,
+{
     Router::new()
         .route("/health", get(health))
+        .route(
+            "/ready",
+            get(move || async move { readiness(database_is_ready().await) }),
+        )
         .route("/api/places", get(places::<L>))
         .with_state(Arc::new(use_case))
 }
 
 async fn health() -> Json<Value> {
     Json(json!({ "status": "ok" }))
+}
+
+fn readiness(database_is_ready: bool) -> (StatusCode, Json<Value>) {
+    if database_is_ready {
+        (StatusCode::OK, Json(json!({ "status": "ready" })))
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "status": "not_ready" })),
+        )
+    }
 }
 
 async fn places<L: ListPlaces>(State(use_case): State<Arc<L>>) -> Response {
