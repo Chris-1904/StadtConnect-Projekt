@@ -1,6 +1,6 @@
 # S1 · Entwurf des REST-Vertrags
 
-Dieser Vertragsentwurf beschreibt geplante Operationen und den S1-Rahmen. Für Registrierung, Login, Restore, Logout und die öffentlichen Treffensabfragen gilt der Ist-Vertrag. Die zugehörige [OpenAPI-Datei](openapi.yaml) verwendet einen reservierten Beispielhost. Je Paket kommen die tatsächlich umgesetzten Operationen und Vertragstests in den [Ist-Vertrag](../../current/openapi.yaml). `GET/HEAD /api/places` bleibt die kompatible Quelle für die Ortsauswahl. Alle Gastoperationen sind bis zur Betriebsfreigabe nur innerhalb des geschlossenen Stacks erreichbar. [OpenAPI 3.1.2](https://spec.openapis.org/oas/v3.1.2.html)
+Dieser Vertragsentwurf beschreibt geplante Operationen und den S1-Rahmen. Für Registrierung, Login, Restore, Logout sowie die Gastabfragen und geschützte Treffensanlage gilt der Ist-Vertrag. Die zugehörige [OpenAPI-Datei](openapi.yaml) verwendet einen reservierten Beispielhost. Je Paket kommen die tatsächlich umgesetzten Operationen und Vertragstests in den [Ist-Vertrag](../../current/openapi.yaml). `GET/HEAD /api/places` bleibt die kompatible Quelle für die Ortsauswahl. Alle Gastoperationen sind bis zur Betriebsfreigabe nur innerhalb des geschlossenen Stacks erreichbar. [OpenAPI 3.1.2](https://spec.openapis.org/oas/v3.1.2.html)
 
 ## Konventionen
 
@@ -19,7 +19,7 @@ Dieser Vertragsentwurf beschreibt geplante Operationen und den S1-Rahmen. Für R
 | `POST /api/auth/logout` | Bearer, Origin und Intent-Header. Ohne Body. | 204 · Diese Sitzung samt aller zugehörigen Bearer widerrufen. | FR-19 · S1.3 umgesetzt |
 | `GET/HEAD /api/meetups` | Gast. Optionale Filter und Pagination. | 200 · Öffentliche Liste mit `items` und `nextCursor`. Keine Treffer ergeben ein leeres Array und `nextCursor: null`. | FR-01/02 · S1.4 umgesetzt |
 | `GET/HEAD /api/meetups/{id}` | Gast. UUID im Pfad. | 200 · Öffentliches Treffendetail. Ein bereits begonnenes Treffen bleibt über seine ID lesbar. | FR-03 · S1.4 umgesetzt |
-| `POST /api/meetups` | Bearer. JSON für ein Sport- oder Lerntreffen. Host aus der Sitzung. | 201 · Öffentliches Treffendetail, `Location: /api/meetups/{id}`. Freie Plätze entsprechen anfangs Kapazität minus eins. | FR-07/14 · S1.5 |
+| `POST /api/meetups` | Bearer. JSON für ein Sport- oder Lerntreffen. Host aus der Sitzung. | 201 · Öffentliches Treffendetail, `Location: /api/meetups/{id}`. Freie Plätze entsprechen anfangs Kapazität minus eins. | FR-07/14 · S1.5 umgesetzt |
 | `POST /api/meetups/{id}/participants` | Bearer. UUID im Pfad, ohne Body. | 201 · Eigener Teilnahmestatus, `Location: /api/meetups/{id}/participants/me`. | FR-04 · S1.6 |
 | `DELETE /api/meetups/{id}/participants/me` | Bearer. UUID im Pfad, ohne Body. | 204 · Eigene Teilnahme gelöscht. Bei einem zukünftigen Treffen vor Beginn liefert erneuter Rückzug ohne bestehende Teilnahme ebenfalls 204. | FR-05 · S1.6 |
 | `GET/HEAD /api/meetups/{id}/participants/me` | Bearer. Ergänzungsvorschlag für die aktuelle UI nach Reload. | 200 · `status: host\|confirmed\|none`, bei `none` ist `joinedAt: null`. Nur Status des authentifizierten Kontos. | FR-04/05 · S1.6 |

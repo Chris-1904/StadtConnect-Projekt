@@ -1,6 +1,6 @@
 # S1 · Rust-Core und PostgreSQL-Entwurf
 
-Konten, Sitzungen, das Treffens- und Teilnahmeschema sowie die öffentlichen Leseoperationen sind umgesetzt. Die Schreibtransaktionen für Treffen und Teilnahmen folgen in S1.5 und S1.6.
+Konten, Sitzungen, das Treffens- und Teilnahmeschema, Gastabfragen und die atomare Treffensanlage sind umgesetzt. Beitritt und Rückzug folgen in S1.6.
 
 ## Core-Module und Ports
 
@@ -18,6 +18,8 @@ Die vorhandenen `core::domain`, `core::application` und `core::ports` bleiben de
 | `ports/meetups.rs`, `ports/participations.rs`, `ports/time.rs` | Eingehende Ports `ListMeetups`, `GetMeetup`, `CreateMeetup`, `JoinMeetup`, `WithdrawParticipation` und für den privaten UI-Status `GetOwnParticipation`. Ausgehend schmale Treffens- und Teilnahme-Leseports, vorhandener Katalogzugriff mit gezieltem ID-Lesen und `Clock`. |
 
 Schreibports bieten use-case-bezogene Transaktionsgrenzen. Eine scoped Unit of Work stellt nötige Repo-Operationen und die Transaktionsuhr bereit. Core-Prüfungen laufen beim zusammengesetzten Laden und Schreiben unter den erforderlichen Sperren. Kein Port liefert SQLx-Transaktionen, Axum-Extractor, Statuscodes, Cookies oder SQLSTATE-Werte. Adapter klassifizieren technische Fehler und dokumentierte Constraints zu typisierten Fehlern. Der Server verdrahtet Adapter und Anwendungsfälle. HTTP hält getrennte private und öffentliche DTOs. Getrennte `tests.rs`-Dateien enthalten Fachfälle mit fester Uhr und Port-Fakes. Die konkrete IANA-Zeitbibliothek und ihr Updatepfad werden nach Prüfung der Phase-0.7-Abhängigkeitsbefunde gewählt.
+
+`CreateMeetup` ist der eingehende Port für die Anlage. `CreateMeetups` validiert die Eingabe und ruft `MeetupWriter` mit der authentifizierten Identität auf. `MeetupWriteLimiter` reserviert das kontobezogene Budget im HTTP-Pfad.
 
 ## Schema
 
@@ -72,6 +74,10 @@ Bootstrap, Owner und Migrator behalten ihre getrennten Funktionen. Der Owner bes
 ### S1.4 umgesetzte Rechte
 
 `stadtconnect_owner` besitzt die beiden Treffens- und Teilnahmetabellen. `stadtconnect_app` liest aus `meetups` die für Filter, Projektion und Host-Join benötigten Spalten. Auf `participations` hat die App nur `SELECT (meetup_id)` für die Zählung. Der App-Rolle fehlen Schreibrechte auf beiden Tabellen. Die bestehenden Quotenrechte decken die neuen Gast-Scopes ab.
+
+### S1.5 umgesetzte Rechte
+
+`grants.sql` ergänzt ausschließlich spaltenbezogene `INSERT`-Rechte auf die 14 geschriebenen Spalten von `meetups` und auf `participations (meetup_id, user_id, joined_at)`. Die bestehenden Leserechte liefern das öffentliche Detail aus der Transaktion. `UPDATE`, `DELETE` und `TRUNCATE` auf beiden Tabellen bleiben gesperrt. Die Sitzungssperre verwendet das bestehende Recht auf `sessions.expires_at`. Migration 8 erweitert den Scope-Constraint der Quoten um `meetup-write-account`. Readiness prüft die neuen Grants.
 
 ### Rechteentwurf für die Folgepakete
 

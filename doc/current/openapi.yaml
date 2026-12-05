@@ -439,6 +439,55 @@ paths:
           $ref: '#/components/responses/InternalErrorHead'
         '503':
           $ref: '#/components/responses/ServiceUnavailableHead'
+    post:
+      operationId: createMeetup
+      summary: Treffen anlegen
+      description: >
+        JSON bis 8 KiB ohne Query-Parameter. Der Host stammt aus der Bearer-Sitzung und belegt
+        den ersten Platz. Der Start muss zum Entscheidungszeitpunkt in PostgreSQL in der Zukunft liegen.
+        Die gewählte Kategorie muss zum Katalogort passen. Freitexte werden vor der Längenprüfung getrimmt.
+        Start und optionales Ende sind UTC-Instants. Es gelten 60 Schreibanfragen pro Konto und Minute.
+      tags:
+        - Treffen
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeetupCreation'
+      responses:
+        '201':
+          description: Treffen mit Host-Teilnahme angelegt
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Location:
+              required: true
+              schema:
+                type: string
+                pattern: '^/api/meetups/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/meetups/{id}:
     parameters:
       - $ref: '#/components/parameters/MeetupId'
@@ -626,6 +675,34 @@ components:
         - {$ref: '#/components/schemas/UtcInstant'}
         - {type: 'null'}
     CursorValue: {type: string, minLength: 1, maxLength: 192, pattern: '^[A-Za-z0-9_-]+$'}
+    MeetupCreation:
+      type: object
+      required: [kind, category, title, placeId, startsAt, meetingPoint, maxParticipants]
+      properties:
+        kind: {$ref: '#/components/schemas/Kind'}
+        category: {$ref: '#/components/schemas/Category'}
+        title: {$ref: '#/components/schemas/Title'}
+        description: {$ref: '#/components/schemas/Description'}
+        placeId: {$ref: '#/components/schemas/PlaceId'}
+        startsAt: {$ref: '#/components/schemas/UtcInstant'}
+        endsAt: {$ref: '#/components/schemas/NullableInstant'}
+        meetingPoint: {$ref: '#/components/schemas/MeetingPoint'}
+        maxParticipants: {$ref: '#/components/schemas/Capacity'}
+        level:
+          $ref: '#/components/schemas/Level'
+          description: Standard all für Sporttreffen bei Auslassung.
+        topic: {$ref: '#/components/schemas/Topic'}
+      additionalProperties: false
+      oneOf:
+        - properties:
+            kind: {const: sport}
+            category: {not: {const: Bibliotheken}}
+          not: {required: [topic]}
+        - properties:
+            kind: {const: study}
+            category: {const: Bibliotheken}
+          required: [topic]
+          not: {required: [level]}
     MeetupSummaryFields:
       type: object
       required: [id, kind, category, title, place, startsAt, endsAt, maxParticipants, availablePlaces]

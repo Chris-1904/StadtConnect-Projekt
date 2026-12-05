@@ -255,3 +255,18 @@ impl stadtconnect_core::ports::meetups::GuestReadLimiter for PostgresRateLimiter
         .await
     }
 }
+
+impl stadtconnect_core::ports::meetups::MeetupWriteLimiter for PostgresRateLimiter {
+    async fn admit_meetup_write(
+        &self,
+        account: stadtconnect_core::domain::accounts::UserId,
+    ) -> Result<(), RateLimitError> {
+        self.reserve(
+            "meetup-write-account",
+            account.as_uuid().as_bytes(),
+            60.0,
+            60,
+        )
+        .await
+    }
+}

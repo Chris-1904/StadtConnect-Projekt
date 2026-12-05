@@ -20,6 +20,9 @@ use super::tests::{admin_pool, role_url};
 use super::*;
 use crate::http::{self, RegistrationHttpConfig};
 
+#[path = "tests/creation.rs"]
+mod creation;
+
 struct FixedClock;
 
 impl Clock for FixedClock {
@@ -27,6 +30,12 @@ impl Clock for FixedClock {
         "2026-10-24T22:00:00Z".parse().unwrap()
     }
 }
+
+const TEST_REGISTRATION_LIMITS: RegistrationLimits = RegistrationLimits {
+    global_per_minute: 30,
+    clients_per_hour: 5,
+    emails_per_hour: 3,
+};
 
 const FIRST: &str = "/api/meetups/00000000-0000-0000-0000-000000000001";
 const STUDY: &str = "/api/meetups/00000000-0000-0000-0000-000000000003";
@@ -170,11 +179,12 @@ async fn postgres_meetup_upgrade_constraints_and_guest_contract() {
 
     let admin = admin_pool(&url).await;
     let snapshot = || {
-        sqlx::query_as::<_, (Value, Value, Value, Value, Value)>(
+        sqlx::query_as::<_, (Value, Value, Value, Value, Value, Value)>(
         "SELECT (SELECT jsonb_agg(p ORDER BY id) FROM places p),
                 (SELECT jsonb_agg(m ORDER BY version) FROM _sqlx_migrations m WHERE version <= 5),
                 (SELECT jsonb_agg(u ORDER BY id) FROM users u),
                 (SELECT jsonb_agg(s ORDER BY id) FROM sessions s),
+                (SELECT jsonb_agg(t ORDER BY token_hash) FROM session_access_tokens t),
                 (SELECT jsonb_agg(b ORDER BY scope, key_digest, window_started_at) FROM rate_limit_buckets b)"
     ).fetch_one(&admin)
     };
@@ -194,37 +204,26 @@ async fn postgres_meetup_upgrade_constraints_and_guest_contract() {
     }
     sqlx::raw_sql("INSERT INTO sessions VALUES ('00000000-0000-0000-0000-000000000010',
         '00000000-0000-0000-0000-00000000000a', decode(repeat('00', 32), 'hex'), '2026-01-01', '2026-01-02');
+        INSERT INTO session_access_tokens VALUES (decode(repeat('01', 32), 'hex'),
+        '00000000-0000-0000-0000-000000000010', '2026-01-01', '2026-01-01 00:10Z');
         INSERT INTO rate_limit_buckets VALUES ('login-global', decode(repeat('00', 32), 'hex'),
         '2026-01-01 00:00Z', '2026-01-01 00:01Z', 1);")
         .execute(&admin).await.unwrap();
     let before = snapshot().await.unwrap();
-    assert_eq!(migrate(&migrator_url).await.unwrap(), 0);
-    assert_eq!(migrate(&migrator_url).await.unwrap(), 0);
-    assert_eq!(snapshot().await.unwrap(), before);
-    let versions: Vec<i64> =
-        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success ORDER BY version")
-            .fetch_all(&admin)
-            .await
-            .unwrap();
-    assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7]);
-
-    let pool = connect_app(&role_url(&url, "stadtconnect_app", &app_password))
+    let mut legacy_connection = sqlx::PgConnection::connect_with(&options(&migrator_url).unwrap())
         .await
         .unwrap();
-    assert!(is_ready(&pool).await);
-    for query in [
-        "SELECT user_id FROM participations",
-        "SELECT joined_at FROM participations",
-        "SELECT created_at FROM meetups",
-        "UPDATE meetups SET title = 'Probe'",
-        "DELETE FROM participations",
-    ] {
-        sqlstate(
-            sqlx::query(query).execute(&pool).await.unwrap_err(),
-            "42501",
-        );
-    }
-    assert_constraints(&admin).await;
+    legacy_connection
+        .execute("SET ROLE stadtconnect_owner")
+        .await
+        .unwrap();
+    let s14 = Migrator {
+        migrations: Cow::Borrowed(&MIGRATOR.migrations[..7]),
+        ..Migrator::DEFAULT
+    };
+    s14.run_direct(&mut legacy_connection).await.unwrap();
+    legacy_connection.close().await.unwrap();
+    assert_eq!(snapshot().await.unwrap(), before);
 
     let mut fixture = admin.begin().await.unwrap();
     for (id, time, capacity, study) in [
@@ -243,22 +242,58 @@ async fn postgres_meetup_upgrade_constraints_and_guest_contract() {
     participation(&mut fixture, 1, 11).await.unwrap();
     fixture.commit().await.unwrap();
 
-    let limiter = PostgresRateLimiter::new(
-        pool.clone(),
-        [4; 32],
-        RegistrationLimits {
-            global_per_minute: 30,
-            clients_per_hour: 5,
-            emails_per_hour: 3,
-        },
-    );
+    let s14_snapshot = || {
+        sqlx::query_as::<_, (Value, Value, Value)>(
+            "SELECT (SELECT jsonb_agg(m ORDER BY id) FROM meetups m),
+                    (SELECT jsonb_agg(p ORDER BY meetup_id, user_id) FROM participations p),
+                    (SELECT jsonb_agg(m ORDER BY version) FROM _sqlx_migrations m WHERE version <= 7)"
+        ).fetch_one(&admin)
+    };
+    let before_s15 = s14_snapshot().await.unwrap();
+    assert_eq!(migrate(&migrator_url).await.unwrap(), 0);
+    assert_eq!(migrate(&migrator_url).await.unwrap(), 0);
+    assert_eq!(snapshot().await.unwrap(), before);
+    assert_eq!(s14_snapshot().await.unwrap(), before_s15);
+    let versions: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success ORDER BY version")
+            .fetch_all(&admin)
+            .await
+            .unwrap();
+    assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7, 8]);
+
+    let pool = connect_app(&role_url(&url, "stadtconnect_app", &app_password))
+        .await
+        .unwrap();
+    assert!(is_ready(&pool).await);
+    for query in [
+        "SELECT user_id FROM participations",
+        "SELECT joined_at FROM participations",
+        "SELECT created_at FROM meetups",
+        "UPDATE meetups SET title = 'Probe'",
+        "DELETE FROM participations",
+        "UPDATE participations SET joined_at = now()",
+        "DELETE FROM meetups",
+        "TRUNCATE meetups, participations",
+        "SELECT birth_date FROM users",
+        "UPDATE places SET categories = ARRAY['Bibliotheken']",
+        "SELECT * FROM _sqlx_migrations",
+    ] {
+        sqlstate(
+            sqlx::query(query).execute(&pool).await.unwrap_err(),
+            "42501",
+        );
+    }
+    assert_constraints(&admin).await;
+
+    let limiter = PostgresRateLimiter::new(pool.clone(), [4; 32], TEST_REGISTRATION_LIMITS);
     let app = http::with_public_meetups(
-        Router::new(),
-        PublicMeetups::new(PostgresMeetups::new(pool), FixedClock),
+        creation::routes(&pool, &limiter),
+        PublicMeetups::new(PostgresMeetups::new(pool.clone()), FixedClock),
         limiter.clone(),
         RegistrationHttpConfig::new("http://127.0.0.1:8000".into(), None),
     );
     assert_guest_contract(&app).await;
+    creation::assert_creation_contract(&app, &admin, &pool).await;
     // Ein bereits ausgeschöpftes Clientbudget greift für GET und HEAD, auch über getrennte Adapter.
     sqlx::query(
         "INSERT INTO rate_limit_buckets (scope, key_digest, window_started_at, expires_at, used)
@@ -355,7 +390,7 @@ async fn assert_guest_contract(app: &Router) {
             if route.ends_with('}') {
                 vec!["get", "head", "parameters"]
             } else {
-                vec!["get", "head"]
+                vec!["get", "head", "post"]
             }
         );
         assert!(

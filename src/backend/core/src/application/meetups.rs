@@ -1,11 +1,16 @@
 use uuid::Uuid;
 
 use crate::{
-    domain::meetups::{CATEGORIES, DISTRICTS, KINDS, MeetupDetail, date_filter},
+    domain::{
+        meetups::{
+            CATEGORIES, DISTRICTS, KINDS, MeetupDetail, creation::MeetupCreationInput, date_filter,
+        },
+        sessions::Authenticated,
+    },
     ports::{
         meetups::{
-            GetMeetup, ListMeetups, MeetupFilters, MeetupPage, MeetupReadError, MeetupRepository,
-            UpcomingMeetupsQuery,
+            CreateMeetup, GetMeetup, ListMeetups, MeetupCreationError, MeetupFilters, MeetupPage,
+            MeetupReadError, MeetupRepository, MeetupWriter, UpcomingMeetupsQuery,
         },
         time::Clock,
     },
@@ -69,6 +74,26 @@ impl<R: MeetupRepository, C: Clock> ListMeetups for PublicMeetups<R, C> {
 impl<R: MeetupRepository, C: Clock> GetMeetup for PublicMeetups<R, C> {
     async fn get_meetup(&self, id: Uuid) -> Result<Option<MeetupDetail>, MeetupReadError> {
         self.repository.find_detail(id).await
+    }
+}
+
+pub struct CreateMeetups<W> {
+    writer: W,
+}
+
+impl<W> CreateMeetups<W> {
+    pub fn new(writer: W) -> Self {
+        Self { writer }
+    }
+}
+
+impl<W: MeetupWriter> CreateMeetup for CreateMeetups<W> {
+    async fn create_meetup(
+        &self,
+        actor: Authenticated,
+        input: MeetupCreationInput,
+    ) -> Result<MeetupDetail, MeetupCreationError> {
+        self.writer.insert_meetup(actor, input.try_into()?).await
     }
 }
 

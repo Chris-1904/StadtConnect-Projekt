@@ -90,7 +90,7 @@ fn fixture(profile: CookieProfile) -> (Router, &'static str) {
     };
     (
         super::super::observability::instrument(routes(
-            Stub,
+            Arc::new(Stub),
             RegistrationHttpConfig::new(origin.into(), None),
             profile,
             "127.0.0.1:8000".into(),

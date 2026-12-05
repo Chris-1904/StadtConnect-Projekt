@@ -14,3 +14,6 @@ REVOKE ALL ON TABLE public.meetups, public.participations FROM PUBLIC, stadtconn
 GRANT SELECT (id, host_id, place_id, kind, category, title, description, starts_at, ends_at,
     meeting_point, max_participants, level, topic) ON TABLE public.meetups TO stadtconnect_app;
 GRANT SELECT (meetup_id) ON TABLE public.participations TO stadtconnect_app;
+GRANT INSERT (id, host_id, place_id, kind, category, title, description, starts_at, ends_at,
+    meeting_point, max_participants, level, topic, created_at) ON TABLE public.meetups TO stadtconnect_app;
+GRANT INSERT (meetup_id, user_id, joined_at) ON TABLE public.participations TO stadtconnect_app;

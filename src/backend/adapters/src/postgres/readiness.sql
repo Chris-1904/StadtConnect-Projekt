@@ -46,8 +46,15 @@ SELECT current_user = 'stadtconnect_app'
     AND (SELECT count(*) FROM (SELECT id, host_id, place_id, kind, category, title, description,
         starts_at, ends_at, meeting_point, max_participants, level, topic FROM public.meetups LIMIT 0) m) = 0
     AND (SELECT count(*) FROM (SELECT meetup_id FROM public.participations LIMIT 0) p) = 0
-    AND NOT has_any_column_privilege('public.meetups', 'INSERT, UPDATE')
-    AND NOT has_any_column_privilege('public.participations', 'INSERT, UPDATE')
+    AND NOT has_table_privilege('public.meetups', 'INSERT')
+    AND NOT has_table_privilege('public.participations', 'INSERT')
+    AND NOT has_any_column_privilege('public.meetups', 'UPDATE')
+    AND NOT has_any_column_privilege('public.participations', 'UPDATE')
+    AND (SELECT bool_and(has_column_privilege('public.meetups', column_name, 'INSERT'))
+        FROM unnest(ARRAY['id', 'host_id', 'place_id', 'kind', 'category', 'title', 'description',
+            'starts_at', 'ends_at', 'meeting_point', 'max_participants', 'level', 'topic', 'created_at']) AS columns(column_name))
+    AND (SELECT bool_and(has_column_privilege('public.participations', column_name, 'INSERT'))
+        FROM unnest(ARRAY['meetup_id', 'user_id', 'joined_at']) AS columns(column_name))
     AND NOT has_table_privilege('public.meetups', 'DELETE, TRUNCATE')
     AND NOT has_table_privilege('public.participations', 'DELETE, TRUNCATE')
     AND NOT has_column_privilege('public.meetups', 'created_at', 'SELECT')

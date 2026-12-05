@@ -70,3 +70,46 @@ pub trait GuestReadLimiter: Send + Sync {
         source: std::net::IpAddr,
     ) -> impl Future<Output = Result<(), super::accounts::RateLimitError>> + Send;
 }
+
+use crate::domain::{
+    accounts::UserId,
+    meetups::creation::{CreationFieldError, MeetupCreationInput, NewMeetup},
+    sessions::Authenticated,
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum MeetupCreationError {
+    Invalid(CreationFieldError),
+    InvalidBearer,
+    Unavailable,
+    Internal,
+}
+
+impl From<CreationFieldError> for MeetupCreationError {
+    fn from(error: CreationFieldError) -> Self {
+        Self::Invalid(error)
+    }
+}
+
+pub trait CreateMeetup: Send + Sync {
+    fn create_meetup(
+        &self,
+        actor: Authenticated,
+        input: MeetupCreationInput,
+    ) -> impl Future<Output = Result<MeetupDetail, MeetupCreationError>> + Send;
+}
+
+pub trait MeetupWriter: Send + Sync {
+    fn insert_meetup(
+        &self,
+        actor: Authenticated,
+        meetup: NewMeetup,
+    ) -> impl Future<Output = Result<MeetupDetail, MeetupCreationError>> + Send;
+}
+
+pub trait MeetupWriteLimiter: Send + Sync {
+    fn admit_meetup_write(
+        &self,
+        account: UserId,
+    ) -> impl Future<Output = Result<(), super::accounts::RateLimitError>> + Send;
+}

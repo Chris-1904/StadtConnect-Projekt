@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use axum::{
     body::{Body, to_bytes},
     extract::ConnectInfo,
-    http::{Method, Request, StatusCode},
+    http::{Method, Request, StatusCode, header},
 };
 use stadtconnect_core::{domain::meetups::MeetupDetail, ports::meetups::MeetupPage};
 use tower::ServiceExt;

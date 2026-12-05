@@ -3,7 +3,6 @@ use std::sync::Arc;
 use axum::{
     Json, Router,
     extract::{Path, Query, Request, State, rejection::PathRejection},
-    http::{HeaderValue, header},
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -12,13 +11,15 @@ use chrono::{DateTime, Datelike, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use stadtconnect_core::{
-    domain::meetups::{MeetupKey, MeetupSummary},
+    domain::meetups::{MeetupDetail, MeetupKey, MeetupSummary},
     ports::{
         accounts::RateLimitError,
         meetups::{GetMeetup, GuestReadLimiter, ListMeetups, MeetupFilters, MeetupReadError},
     },
 };
 use uuid::Uuid;
+
+pub(super) mod creation;
 
 use super::registration::{
     Problem, RegistrationHttpConfig, private_response, request_id, require_no_query,
@@ -47,11 +48,7 @@ where
 }
 
 async fn method_not_allowed(request: Request) -> Response {
-    let mut response = Problem::Method.respond(&request_id(&request));
-    response
-        .headers_mut()
-        .insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
-    response
+    Problem::Method.respond(&request_id(&request))
 }
 
 impl<M, G: GuestReadLimiter> GuestState<M, G> {
@@ -136,13 +133,7 @@ async fn detail<M: GetMeetup, G: GuestReadLimiter>(
             .get_meetup(id)
             .await?
             .ok_or(Problem::MeetupNotFound)?;
-        let mut result = summary_json(&detail.summary);
-        result["description"] = json!(detail.description);
-        result["meetingPoint"] = json!(detail.meeting_point);
-        result["host"] = json!({ "displayName": detail.host_display_name });
-        result["level"] = json!(detail.level);
-        result["topic"] = json!(detail.topic);
-        Ok(result)
+        Ok(detail_json(detail))
     }
     .await;
     respond(result, &request_id)
@@ -163,6 +154,16 @@ impl From<MeetupReadError> for Problem {
             MeetupReadError::ReadFailed => Self::Internal,
         }
     }
+}
+
+fn detail_json(item: MeetupDetail) -> Value {
+    let mut detail = summary_json(&item.summary);
+    detail["description"] = json!(item.description);
+    detail["meetingPoint"] = json!(item.meeting_point);
+    detail["host"] = json!({ "displayName": item.host_display_name });
+    detail["level"] = json!(item.level);
+    detail["topic"] = json!(item.topic);
+    detail
 }
 
 fn summary_json(item: &MeetupSummary) -> Value {

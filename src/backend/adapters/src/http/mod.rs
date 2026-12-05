@@ -17,8 +17,8 @@ use stadtconnect_core::{
     ports::{
         ListPlaces, PlaceReadError,
         accounts::RegisterAccount,
-        meetups::{GetMeetup, GuestReadLimiter, ListMeetups},
-        sessions::ManageSessions,
+        meetups::{CreateMeetup, GetMeetup, GuestReadLimiter, ListMeetups, MeetupWriteLimiter},
+        sessions::{AuthenticateBearer, ManageSessions},
     },
 };
 use tokio::net::TcpListener;
@@ -69,7 +69,7 @@ pub fn routes_with_auth<L, P, F, R, A>(
     places: L,
     database_is_ready: P,
     registration: R,
-    sessions: A,
+    sessions: Arc<A>,
     config: RegistrationHttpConfig,
     cookies: CookieProfile,
     host: String,
@@ -84,6 +84,15 @@ where
     routes(places, database_is_ready)
         .merge(registration::routes(registration, config.clone()))
         .merge(sessions::routes(sessions, config, cookies, host))
+}
+
+pub fn with_meetup_creation(
+    app: Router,
+    create: impl CreateMeetup + 'static,
+    auth: Arc<impl AuthenticateBearer + 'static>,
+    limiter: impl MeetupWriteLimiter + 'static,
+) -> Router {
+    app.merge(meetups::creation::routes(create, auth, limiter))
 }
 
 pub fn with_public_meetups(

@@ -18,6 +18,7 @@ pub(super) use stadtconnect_core::ports::sessions::AuthError;
 
 use super::{DATABASE_TIMEOUT, PostgresRateLimiter, classify_read_error};
 
+#[derive(Clone)]
 pub struct PostgresSessions {
     pool: PgPool,
     limits: PostgresRateLimiter,

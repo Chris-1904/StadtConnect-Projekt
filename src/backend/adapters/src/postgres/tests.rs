@@ -128,7 +128,8 @@ async fn postgres_migration_seed_and_places_api() {
             (4, true),
             (5, true),
             (6, true),
-            (7, true)
+            (7, true),
+            (8, true)
         ]
     );
     let tables: Vec<String> = sqlx::query_scalar(

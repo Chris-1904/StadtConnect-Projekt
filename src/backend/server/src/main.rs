@@ -1,6 +1,6 @@
 mod config;
 
-use std::{env, io, process::ExitCode, time::Duration};
+use std::{env, io, process::ExitCode, sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
 use zeroize::Zeroizing;
@@ -9,13 +9,15 @@ use stadtconnect_adapters::{
     crypto::{Argon2id, OpaqueTokens},
     http,
     postgres::{
-        self, PostgresAccounts, PostgresMeetups, PostgresPlaces, PostgresRateLimiter,
-        PostgresSessions,
+        self, PostgresAccounts, PostgresMeetupWriter, PostgresMeetups, PostgresPlaces,
+        PostgresRateLimiter, PostgresSessions,
     },
 };
 use stadtconnect_core::{
     application::{
-        ListCatalogPlaces, accounts::RegisterUniversityAccount, meetups::PublicMeetups,
+        ListCatalogPlaces,
+        accounts::RegisterUniversityAccount,
+        meetups::{CreateMeetups, PublicMeetups},
         sessions::AccountSessions,
     },
     ports::time::Clock,
@@ -130,14 +132,15 @@ async fn serve() -> io::Result<()> {
         SystemClock,
         auth.domains.clone(),
     );
-    let sessions = AccountSessions::new(
+    let session_store = PostgresSessions::new(pool.clone(), limiter.clone());
+    let sessions = Arc::new(AccountSessions::new(
         PostgresAccounts::new(pool.clone()),
-        PostgresSessions::new(pool.clone(), limiter.clone()),
+        session_store.clone(),
         crypto,
         OpaqueTokens,
         limiter.clone(),
         auth.domains,
-    );
+    ));
     let cleanup_pool = pool.clone();
     tokio::spawn(async move {
         let mut schedule = tokio::time::interval(Duration::from_secs(60));
@@ -156,6 +159,7 @@ async fn serve() -> io::Result<()> {
         }
     });
     let meetups = PublicMeetups::new(PostgresMeetups::new(pool.clone()), SystemClock);
+    let creation = CreateMeetups::new(PostgresMeetupWriter::new(pool.clone(), session_store));
     let app = http::routes_with_auth(
         places,
         move || {
@@ -163,12 +167,13 @@ async fn serve() -> io::Result<()> {
             async move { postgres::is_ready(&pool).await }
         },
         register,
-        sessions,
+        sessions.clone(),
         auth.http.clone(),
         auth.cookies,
         auth.host,
     );
 
+    let app = http::with_meetup_creation(app, creation, sessions, limiter.clone());
     let app = http::with_public_meetups(app, meetups, limiter, auth.http);
 
     info!(%address, "StadtConnect-Server lauscht");

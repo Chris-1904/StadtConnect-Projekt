@@ -200,3 +200,58 @@ async fn page_uses_last_emitted_key_and_actual_participations() {
     assert!(query.day.is_none());
     assert_eq!(query.fetch_limit, 3);
 }
+
+#[tokio::test]
+async fn creation_reaches_writer_only_with_valid_input_and_same_actor() {
+    use crate::domain::{
+        accounts::UserId,
+        meetups::creation::{CreationFieldError, NewMeetup},
+        sessions::BearerDigest,
+    };
+
+    struct Writer;
+    impl MeetupWriter for Writer {
+        async fn insert_meetup(
+            &self,
+            actor: Authenticated,
+            meetup: NewMeetup,
+        ) -> Result<MeetupDetail, MeetupCreationError> {
+            assert_eq!(actor.user_id().as_uuid(), Uuid::from_u128(42));
+            assert_eq!(actor.session_id(), Uuid::from_u128(27));
+            assert_eq!(meetup.title, "Training");
+            Err(MeetupCreationError::Unavailable)
+        }
+    }
+
+    let actor = || {
+        Authenticated::new(
+            UserId::from_uuid(Uuid::from_u128(42)),
+            Uuid::from_u128(27),
+            BearerDigest([1; 32]),
+        )
+    };
+    let input = |capacity| MeetupCreationInput {
+        kind: "sport".into(),
+        category: "Basketballplätze".into(),
+        title: " Training ".into(),
+        description: None,
+        place_id: "probe".into(),
+        starts_at: "2026-10-25T00:30:00Z".into(),
+        ends_at: None,
+        meeting_point: "Eingang".into(),
+        max_participants: capacity,
+        level: None,
+        topic: None,
+    };
+    let create = CreateMeetups::new(Writer);
+    assert_eq!(
+        create.create_meetup(actor(), input(1)).await.err(),
+        Some(MeetupCreationError::Invalid(CreationFieldError::Range(
+            "/maxParticipants"
+        )))
+    );
+    assert_eq!(
+        create.create_meetup(actor(), input(2)).await.err(),
+        Some(MeetupCreationError::Unavailable)
+    );
+}

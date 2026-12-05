@@ -11,6 +11,9 @@ use uuid::Uuid;
 
 use super::{DATABASE_TIMEOUT, classify_read_error};
 
+mod creation;
+pub use creation::PostgresMeetupWriter;
+
 pub struct PostgresMeetups {
     pool: PgPool,
 }
@@ -105,28 +108,36 @@ impl MeetupRepository for PostgresMeetups {
     }
 
     async fn find_detail(&self, id: Uuid) -> Result<Option<MeetupDetail>, MeetupReadError> {
-        let select = sqlx::query_as::<_, DetailRow>(
-            "SELECT m.id, m.kind, m.category, m.title, m.place_id, p.name AS place_name, p.district,
-                    m.starts_at, m.ends_at, m.max_participants,
-                    (SELECT count(t.meetup_id) FROM participations t WHERE t.meetup_id = m.id) AS participant_count,
-                    m.description, m.meeting_point, u.display_name AS host_display_name, m.level, m.topic
-             FROM meetups m JOIN places p ON p.id = m.place_id JOIN users u ON u.id = m.host_id
-             WHERE m.id = $1",
-        ).bind(id);
+        let select = sqlx::query_as::<_, DetailRow>(DETAIL_SQL).bind(id);
         let row = tokio::time::timeout(DATABASE_TIMEOUT, select.fetch_optional(&self.pool))
             .await
             .map_err(|_| MeetupReadError::Unavailable)?
             .map_err(read_error)?;
-        Ok(row.map(|row| MeetupDetail {
+        Ok(row.map(MeetupDetail::from))
+    }
+}
+
+impl From<DetailRow> for MeetupDetail {
+    fn from(row: DetailRow) -> Self {
+        Self {
             summary: row.summary.into(),
             description: row.description,
             meeting_point: row.meeting_point,
             host_display_name: row.host_display_name,
             level: row.level,
             topic: row.topic,
-        }))
+        }
     }
 }
+
+const DETAIL_SQL: &str =
+            "SELECT m.id, m.kind, m.category, m.title, m.place_id, p.name AS place_name, p.district,
+                    m.starts_at, m.ends_at, m.max_participants,
+                    (SELECT count(t.meetup_id) FROM participations t WHERE t.meetup_id = m.id) AS participant_count,
+                    m.description, m.meeting_point, u.display_name AS host_display_name, m.level, m.topic
+             FROM meetups m JOIN places p ON p.id = m.place_id JOIN users u ON u.id = m.host_id
+             WHERE m.id = $1"
+;
 
 fn read_error(error: sqlx::Error) -> MeetupReadError {
     let transient = error

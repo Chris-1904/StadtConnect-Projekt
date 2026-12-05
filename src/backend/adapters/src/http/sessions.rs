@@ -70,14 +70,14 @@ impl CookieProfile {
 }
 
 struct SessionHttpState<A> {
-    sessions: A,
+    sessions: Arc<A>,
     security: RegistrationHttpConfig,
     cookies: CookieProfile,
     host: String,
 }
 
 pub(super) fn routes<A: ManageSessions + 'static>(
-    sessions: A,
+    sessions: Arc<A>,
     security: RegistrationHttpConfig,
     cookies: CookieProfile,
     host: String,
@@ -102,7 +102,7 @@ pub trait BearerState: Send + Sync {
 
 impl<A: AuthenticateBearer> BearerState for Arc<SessionHttpState<A>> {
     fn authenticator(&self) -> &impl AuthenticateBearer {
-        &self.sessions
+        self.sessions.as_ref()
     }
 }
 

@@ -53,7 +53,7 @@ coverage: ## Core-Unit-Tests messen, HTML und JSON exportieren und Mindestabdeck
 integration-tests:   ## PostgreSQL-Integration in einem temporären Compose-Projekt prüfen
 	sh scripts/test-compose.sh integration
 
-meetup-tests:        ## S1-Gastvertrag mit isoliertem PostgreSQL und HTTP über Compose prüfen
+meetup-tests:        ## S1-Treffensvertrag mit isoliertem PostgreSQL und HTTP über Compose prüfen
 	sh scripts/test-compose.sh meetups
 
 e2e-tests: browser-tests compose-e2e-tests auth-e2e-tests ## Lokale Browser-Tests und Compose-Smoke-Test ausführen
