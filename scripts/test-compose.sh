@@ -88,7 +88,7 @@ if [ "$suite" = integration ]; then
         cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters \
         postgres_migration_seed_and_places_api -- --ignored
 elif [ "$suite" = meetups ]; then
-    compose "$@" up -d --build --wait
+    compose "$@" up -d --build --wait --scale backend=2
     address=$(compose "$@" port postgres 5432)
     STADTCONNECT_TEST_DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@$address/$POSTGRES_DB?sslmode=disable" \
         cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters \

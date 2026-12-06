@@ -1,5 +1,9 @@
-# Optionaler Loopback-Zugriff für die Rust-Integrationstests vom Host.
+# Loopback-Zugriff aus den isolierten PostgreSQL- und Replikattests.
 services:
+  backend:
+    ports:
+      - "127.0.0.1::8080"
+
   postgres:
     networks: [test-access]
     ports:

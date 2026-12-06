@@ -23,6 +23,9 @@ use crate::http::{self, RegistrationHttpConfig};
 #[path = "tests/creation.rs"]
 mod creation;
 
+#[path = "tests/participations.rs"]
+mod participations;
+
 struct FixedClock;
 
 impl Clock for FixedClock {
@@ -266,11 +269,10 @@ async fn postgres_meetup_upgrade_constraints_and_guest_contract() {
         .unwrap();
     assert!(is_ready(&pool).await);
     for query in [
-        "SELECT user_id FROM participations",
-        "SELECT joined_at FROM participations",
         "SELECT created_at FROM meetups",
         "UPDATE meetups SET title = 'Probe'",
-        "DELETE FROM participations",
+        "UPDATE meetups SET max_participants = 50",
+        "TRUNCATE participations",
         "UPDATE participations SET joined_at = now()",
         "DELETE FROM meetups",
         "TRUNCATE meetups, participations",
@@ -294,6 +296,15 @@ async fn postgres_meetup_upgrade_constraints_and_guest_contract() {
     );
     assert_guest_contract(&app).await;
     creation::assert_creation_contract(&app, &admin, &pool).await;
+    // Das gezielt ausgeschöpfte S1.5-Schreibfenster wirkt im nächsten Testfall nicht fort.
+    sqlx::query("DELETE FROM rate_limit_buckets WHERE scope = 'meetup-write-account'")
+        .execute(&admin)
+        .await
+        .unwrap();
+    let second_pool = connect_app(&role_url(&url, "stadtconnect_app", &app_password))
+        .await
+        .unwrap();
+    participations::assert_participation_contract(&admin, &pool, &second_pool, &limiter).await;
     // Ein bereits ausgeschöpftes Clientbudget greift für GET und HEAD, auch über getrennte Adapter.
     sqlx::query(
         "INSERT INTO rate_limit_buckets (scope, key_digest, window_started_at, expires_at, used)

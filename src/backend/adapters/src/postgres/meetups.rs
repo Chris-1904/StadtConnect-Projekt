@@ -12,7 +12,9 @@ use uuid::Uuid;
 use super::{DATABASE_TIMEOUT, classify_read_error};
 
 mod creation;
+mod participations;
 pub use creation::PostgresMeetupWriter;
+pub use participations::PostgresParticipations;
 
 pub struct PostgresMeetups {
     pool: PgPool,

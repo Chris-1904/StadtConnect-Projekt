@@ -165,6 +165,17 @@ fn check_content_length(request: &Request) -> Result<(), Problem> {
     Ok(())
 }
 
+pub(super) async fn require_empty(request: Request) -> Result<(), Problem> {
+    read_body(request, |body| {
+        if body.is_empty() {
+            Ok(())
+        } else {
+            Err(Problem::Malformed)
+        }
+    })
+    .await
+}
+
 pub(super) async fn read_body<T>(
     request: Request,
     parse: impl FnOnce(&[u8]) -> Result<T, Problem>,
@@ -244,7 +255,7 @@ pub(super) async fn method_not_allowed(request: Request) -> Response {
     response
 }
 
-async fn not_found(request: Request) -> Response {
+pub(super) async fn not_found(request: Request) -> Response {
     Problem::NotFound.respond(&request_id(&request))
 }
 
@@ -275,6 +286,10 @@ pub(super) enum Problem {
     Validation(&'static str, &'static str, &'static str),
     QueryValidation(&'static str),
     MeetupNotFound,
+    MeetupStarted,
+    AlreadyJoined,
+    MeetupFull,
+    HostWithdrawal,
     Csrf,
     NotFound,
     Method,
@@ -302,6 +317,14 @@ impl Problem {
             Self::Csrf => (403, "CSRF_REJECTED", "Anfrage abgelehnt"),
             Self::NotFound => (404, "NOT_FOUND", "Ressource nicht gefunden"),
             Self::MeetupNotFound => (404, "MEETUP_NOT_FOUND", "Treffen nicht gefunden"),
+            Self::MeetupStarted => (409, "MEETUP_STARTED", "Treffen bereits begonnen"),
+            Self::AlreadyJoined => (409, "ALREADY_JOINED", "Teilnahme bereits bestätigt"),
+            Self::MeetupFull => (409, "MEETUP_FULL", "Treffen ausgebucht"),
+            Self::HostWithdrawal => (
+                403,
+                "HOST_WITHDRAWAL_FORBIDDEN",
+                "Host-Teilnahme ist erforderlich",
+            ),
             Self::Method => (405, "METHOD_NOT_ALLOWED", "Methode nicht erlaubt"),
             Self::Conflict => (409, "EMAIL_ALREADY_REGISTERED", "Registrierungskonflikt"),
             Self::TooLarge => (413, "PAYLOAD_TOO_LARGE", "Anfrage zu groß"),

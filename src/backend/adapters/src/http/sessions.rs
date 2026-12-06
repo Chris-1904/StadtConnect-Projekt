@@ -20,7 +20,8 @@ use zeroize::Zeroizing;
 
 use super::registration::{
     Problem, RegistrationHttpConfig, method_not_allowed, parse_object, private_response, read_body,
-    request_id, request_id_from_headers, require_json, require_no_query, single_header, text_field,
+    request_id, request_id_from_headers, require_empty, require_json, require_no_query,
+    single_header, text_field,
 };
 
 #[derive(Clone, Copy)]
@@ -210,17 +211,6 @@ async fn logout<A: ManageSessions>(
 
 fn respond(id: &str, result: Result<Response, Problem>) -> Response {
     result.unwrap_or_else(|problem| problem.respond(id))
-}
-
-async fn require_empty(request: Request) -> Result<(), Problem> {
-    read_body(request, |body| {
-        if body.is_empty() {
-            Ok(())
-        } else {
-            Err(Problem::Malformed)
-        }
-    })
-    .await
 }
 
 #[derive(Deserialize)]

@@ -18,22 +18,31 @@ use super::*;
 const HOST: u128 = 10;
 const COLLECTION: &str = "/api/meetups";
 
-pub(super) fn routes(pool: &PgPool, limiter: &PostgresRateLimiter) -> Router {
-    let sessions = PostgresSessions::new(pool.clone(), limiter.clone());
-    let auth = AccountSessions::new(
+pub(super) fn auth(
+    pool: &PgPool,
+    limiter: &PostgresRateLimiter,
+    sessions: PostgresSessions,
+) -> Arc<impl stadtconnect_core::ports::sessions::AuthenticateBearer + 'static> {
+    Arc::new(AccountSessions::new(
         PostgresAccounts::new(pool.clone()),
-        sessions.clone(),
+        sessions,
         Argon2id::new(),
         OpaqueTokens,
         limiter.clone(),
         UniversityDomains::parse("stud.th-mannheim.de").unwrap(),
-    );
-    let create = CreateMeetups::new(PostgresMeetupWriter::new(pool.clone(), sessions));
-    http::with_meetup_creation(Router::new(), create, Arc::new(auth), limiter.clone())
+    ))
 }
 
-async fn session(
+pub(super) fn routes(pool: &PgPool, limiter: &PostgresRateLimiter) -> Router {
+    let sessions = PostgresSessions::new(pool.clone(), limiter.clone());
+    let auth = auth(pool, limiter, sessions.clone());
+    let create = CreateMeetups::new(PostgresMeetupWriter::new(pool.clone(), sessions));
+    http::with_meetup_creation(Router::new(), create, auth, limiter.clone())
+}
+
+pub(super) async fn session(
     admin: &PgPool,
+    user: u128,
     expired_session: bool,
     expired_bearer: bool,
 ) -> (Uuid, Zeroizing<String>) {
@@ -57,7 +66,7 @@ async fn session(
     let mut tx = admin.begin().await.unwrap();
     sqlx::query("INSERT INTO sessions VALUES ($1, $2, $3, $4, $5)")
         .bind(id)
-        .bind(Uuid::from_u128(HOST))
+        .bind(Uuid::from_u128(user))
         .bind(restore.as_slice())
         .bind(issued)
         .bind(issued + chrono::TimeDelta::hours(24))
@@ -149,7 +158,7 @@ pub(super) async fn assert_creation_contract(app: &Router, admin: &PgPool, pool:
         true
     );
 
-    let (session_id, token) = session(admin, false, false).await;
+    let (session_id, token) = session(admin, HOST, false, false).await;
     let bearer = Some(token.as_str());
     let place: String = sqlx::query_scalar(
         "SELECT id FROM places WHERE 'Basketballplätze' = ANY(categories) ORDER BY id LIMIT 1",
@@ -337,9 +346,9 @@ pub(super) async fn assert_creation_contract(app: &Router, admin: &PgPool, pool:
         );
     }
 
-    let (_, expired_bearer) = session(admin, false, true).await;
-    let (_, expired_session) = session(admin, true, true).await;
-    let (revoked_id, revoked) = session(admin, false, false).await;
+    let (_, expired_bearer) = session(admin, HOST, false, true).await;
+    let (_, expired_session) = session(admin, HOST, true, true).await;
+    let (revoked_id, revoked) = session(admin, HOST, false, false).await;
     sqlx::query("DELETE FROM sessions WHERE id = $1")
         .bind(revoked_id)
         .execute(admin)
@@ -428,7 +437,7 @@ pub(super) async fn assert_creation_contract(app: &Router, admin: &PgPool, pool:
     assert_write_before_logout(app, admin, pool, &sport).await;
     assert_eq!(counts(admin).await, (committed.0 + 1, committed.1 + 1));
 
-    let (_, fresh_token) = session(admin, false, false).await;
+    let (_, fresh_token) = session(admin, HOST, false, false).await;
     sqlx::query(
         "INSERT INTO rate_limit_buckets (scope, key_digest, window_started_at, expires_at, used)
          SELECT bucket.scope, bucket.key_digest, window_start, window_start + interval '1 minute', 60
@@ -473,7 +482,7 @@ pub(super) async fn assert_creation_contract(app: &Router, admin: &PgPool, pool:
     assert_eq!(methods, ["GET", "HEAD", "POST"]);
 }
 
-async fn blocked_backend(admin: &PgPool, blocker: i32, prefix: &str) -> i32 {
+pub(super) async fn blocked_backend(admin: &PgPool, blocker: i32, prefix: &str) -> i32 {
     tokio::time::timeout(Duration::from_millis(850), async {
         loop {
             let blocked = sqlx::query_scalar(
@@ -494,7 +503,7 @@ async fn blocked_backend(admin: &PgPool, blocker: i32, prefix: &str) -> i32 {
     .expect("Schreibpfad muss an der erwarteten Sperre warten")
 }
 
-async fn backend_pid(tx: &mut Transaction<'_, Postgres>) -> i32 {
+pub(super) async fn backend_pid(tx: &mut Transaction<'_, Postgres>) -> i32 {
     sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut **tx)
         .await
@@ -592,7 +601,7 @@ async fn assert_revocation_wins(
 async fn assert_write_before_logout(app: &Router, admin: &PgPool, pool: &PgPool, sport: &Value) {
     use stadtconnect_core::{domain::sessions::BearerDigest, ports::sessions::SessionRepository};
 
-    let (_, token) = session(admin, false, false).await;
+    let (_, token) = session(admin, HOST, false, false).await;
     let sessions = PostgresSessions::new(
         pool.clone(),
         PostgresRateLimiter::new(pool.clone(), [4; 32], TEST_REGISTRATION_LIMITS),

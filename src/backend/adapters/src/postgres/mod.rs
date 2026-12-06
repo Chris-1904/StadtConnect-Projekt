@@ -23,7 +23,7 @@ mod rate_limits;
 mod sessions;
 pub use accounts::PostgresAccounts;
 pub use init::{migrate, provision};
-pub use meetups::{PostgresMeetupWriter, PostgresMeetups};
+pub use meetups::{PostgresMeetupWriter, PostgresMeetups, PostgresParticipations};
 #[cfg(test)]
 #[path = "meetups/tests.rs"]
 mod meetup_tests;

@@ -549,6 +549,149 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailableHead'
 
+  /api/meetups/{id}/participants:
+    parameters:
+      - $ref: '#/components/parameters/MeetupId'
+    post:
+      description: Erwartet einen leeren Body und keine Query-Parameter.
+      operationId: joinMeetup
+      summary: Treffen beitreten
+      tags:
+        - Teilnahmen
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Eigene Teilnahme bestätigt
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+            Location:
+              required: true
+              schema:
+                type: string
+                pattern: '^/api/meetups/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/participants/me$'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnParticipation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+        '404':
+          $ref: '#/components/responses/MeetupNotFound'
+        '409':
+          $ref: '#/components/responses/JoinConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/meetups/{id}/participants/me:
+    parameters:
+      - $ref: '#/components/parameters/MeetupId'
+    get:
+      operationId: getOwnParticipation
+      summary: Eigene Teilnahme abrufen
+      tags:
+        - Teilnahmen
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Private Teilnahmeauskunft
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnParticipation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+        '404':
+          $ref: '#/components/responses/MeetupNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    head:
+      operationId: headOwnParticipation
+      summary: Status der eigenen Teilnahmeauskunft abrufen
+      tags:
+        - Teilnahmen
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Private Teilnahmeauskunft
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+        '400':
+          $ref: '#/components/responses/BadRequestHead'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorizedHead'
+        '404':
+          $ref: '#/components/responses/MeetupNotFoundHead'
+        '500':
+          $ref: '#/components/responses/InternalErrorHead'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableHead'
+    delete:
+      description: Erwartet einen leeren Body und keine Query-Parameter.
+      operationId: withdrawParticipation
+      summary: Eigene Teilnahme zurückziehen
+      tags:
+        - Teilnahmen
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: Eigene Teilnahme entfernt oder bereits abwesend
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Referrer-Policy:
+              $ref: '#/components/headers/NoReferrer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+        '403':
+          $ref: '#/components/responses/HostWithdrawal'
+        '404':
+          $ref: '#/components/responses/MeetupNotFound'
+        '409':
+          $ref: '#/components/responses/MeetupStarted'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   securitySchemes:
     BearerAuth:
@@ -766,6 +909,23 @@ components:
           anyOf:
             - {$ref: '#/components/schemas/CursorValue'}
             - {type: 'null'}
+      additionalProperties: false
+    OwnParticipation:
+      type: object
+      required: [meetupId, status, joinedAt]
+      properties:
+        meetupId: {$ref: '#/components/schemas/Uuid'}
+        status: {type: string, enum: [host, confirmed, none]}
+        joinedAt: {$ref: '#/components/schemas/NullableInstant'}
+      if:
+        properties:
+          status: {const: none}
+      then:
+        properties:
+          joinedAt: {type: 'null'}
+      else:
+        properties:
+          joinedAt: {$ref: '#/components/schemas/UtcInstant'}
       additionalProperties: false
     Uuid:
       type: string
@@ -1288,3 +1448,73 @@ components:
                 enum:
                   - RATE_LIMITED
                   - ACCESS_TOKEN_LIMIT_REACHED
+    HostWithdrawal:
+      description: Host-Teilnahme kann nicht zurückgezogen werden
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 403
+              code:
+                enum:
+                  - HOST_WITHDRAWAL_FORBIDDEN
+    JoinConflict:
+      description: Beitritt im aktuellen Zustand nicht möglich
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 409
+              code:
+                enum:
+                  - MEETUP_STARTED
+                  - ALREADY_JOINED
+                  - MEETUP_FULL
+    MeetupStarted:
+      description: Treffen bereits begonnen
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 409
+              code:
+                enum:
+                  - MEETUP_STARTED
+    BearerUnauthorizedHead:
+      description: Bearer fehlt oder ist ungültig
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Referrer-Policy:
+          $ref: '#/components/headers/NoReferrer'
+        WWW-Authenticate:
+          $ref: '#/components/headers/BearerChallenge'

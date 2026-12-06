@@ -4,7 +4,7 @@ use axum::{
     Json, Router,
     extract::{Path, Query, Request, State, rejection::PathRejection},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{any, get},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Datelike, SecondsFormat, Utc};
@@ -20,9 +20,10 @@ use stadtconnect_core::{
 use uuid::Uuid;
 
 pub(super) mod creation;
+pub(super) mod participations;
 
 use super::registration::{
-    Problem, RegistrationHttpConfig, private_response, request_id, require_no_query,
+    Problem, RegistrationHttpConfig, not_found, private_response, request_id, require_no_query,
 };
 
 struct GuestState<M, G> {
@@ -39,6 +40,8 @@ where
     Router::new()
         .route("/api/meetups", get(list::<M, G>))
         .route("/api/meetups/{id}", get(detail::<M, G>))
+        .route("/api/meetups/", any(not_found))
+        .route("/api/meetups/{id}/{*path}", any(not_found))
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(Arc::new(GuestState {
             meetups,
@@ -123,11 +126,7 @@ async fn detail<M: GetMeetup, G: GuestReadLimiter>(
     let result = async move {
         state.admit(source).await?;
         require_no_query(&request)?;
-        let Path(raw) = path.map_err(|_| Problem::Malformed)?;
-        let id = Uuid::parse_str(&raw)
-            .ok()
-            .filter(|id| id.to_string() == raw)
-            .ok_or(Problem::Malformed)?;
+        let id = meetup_id(path)?;
         let detail = state
             .meetups
             .get_meetup(id)
@@ -137,6 +136,14 @@ async fn detail<M: GetMeetup, G: GuestReadLimiter>(
     }
     .await;
     respond(result, &request_id)
+}
+
+fn meetup_id(path: Result<Path<String>, PathRejection>) -> Result<Uuid, Problem> {
+    let Path(raw) = path.map_err(|_| Problem::Malformed)?;
+    Uuid::parse_str(&raw)
+        .ok()
+        .filter(|id| id.to_string() == raw)
+        .ok_or(Problem::Malformed)
 }
 
 fn respond(result: Result<Value, Problem>, id: &str) -> Response {

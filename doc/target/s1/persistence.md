@@ -1,6 +1,6 @@
 # S1 · Rust-Core und PostgreSQL-Entwurf
 
-Konten, Sitzungen, das Treffens- und Teilnahmeschema, Gastabfragen und die atomare Treffensanlage sind umgesetzt. Beitritt und Rückzug folgen in S1.6.
+Konten, Sitzungen, das Treffens- und Teilnahmeschema, Gastabfragen und die atomare Treffensanlage sind umgesetzt. S1.6 ergänzt Beitritt, Rückzug und eigene Teilnahmeauskunft.
 
 ## Core-Module und Ports
 
@@ -79,6 +79,10 @@ Bootstrap, Owner und Migrator behalten ihre getrennten Funktionen. Der Owner bes
 
 `grants.sql` ergänzt ausschließlich spaltenbezogene `INSERT`-Rechte auf die 14 geschriebenen Spalten von `meetups` und auf `participations (meetup_id, user_id, joined_at)`. Die bestehenden Leserechte liefern das öffentliche Detail aus der Transaktion. `UPDATE`, `DELETE` und `TRUNCATE` auf beiden Tabellen bleiben gesperrt. Die Sitzungssperre verwendet das bestehende Recht auf `sessions.expires_at`. Migration 8 erweitert den Scope-Constraint der Quoten um `meetup-write-account`. Readiness prüft die neuen Grants.
 
+### S1.6 umgesetzte Rechte
+
+`grants.sql` gewährt zusätzlich `SELECT (user_id, joined_at)` und `DELETE` auf `participations` für die auf den authentifizierten Akteur gebundenen Abfragen. PostgreSQL benötigt für die Treffenssperre ein UPDATE-Recht auf mindestens einer Spalte. Die App-Rolle erhält dazu ausschließlich `UPDATE (id)`. Die Teilnahme-FKs schützen die referenzierte ID. Readiness prüft auch den Ausschluss weiterer UPDATE-Spalten, von Treffen-DELETE und von TRUNCATE. Der Migrationsdienst wendet die Grants beim Start erneut an. S1.6 verwendet das bestehende Schema und die Migrationen 1–8.
+
 ### Rechteentwurf für die Folgepakete
 
 | Identität | Rechte im Entwurf |
@@ -86,9 +90,8 @@ Bootstrap, Owner und Migrator behalten ihre getrennten Funktionen. Der Owner bes
 | Bootstrap/Provisioning | Erstellt bzw. übernimmt die projektspezifische Datenbank, Eigentümer- und Login-Rollen. Eigentumsübergabe und Einschränkung von Default-Privilegien bei bestehendem Foundation-Volume. Bei einem lokalen Image-Initialnutzer verbleiben administrative Zugangsdaten ausschließlich im Provisioning. Die Rolle wird im laufenden App- und Migrationsdienst nicht verwendet. |
 | `stadtconnect_owner` | `NOLOGIN`, Eigentümer des Anwendungsschemas und der Anwendungstabellen. Kein Superuser, kein `CREATEROLE`, `CREATEDB`, `REPLICATION` oder `BYPASSRLS`. |
 | `stadtconnect_migrator` | `LOGIN`, Datenbank-`CONNECT`, gezieltes `SET ROLE stadtconnect_owner`. SQLx-Migrationen, Schema-DDL, Pflege der Migrationshistorie, Seeding und explizite Grants über die Owner-Rolle. Ausschließlich im einmaligen Init-Dienst bzw. im autorisierten Release-Job. |
-| `stadtconnect_app` | `LOGIN`, Datenbank-`CONNECT`, Schema-`USAGE`, `SELECT` auf `places`. Für `users` gelten SELECT und INSERT sowie UPDATE ausschließlich auf `password_hash`. Für `sessions` und `session_access_tokens` gelten SELECT, INSERT und DELETE für Ablauf bzw. Widerruf. Für `meetups` gelten SELECT und INSERT. Für `participations` gelten SELECT, INSERT und DELETE. Für `rate_limit_buckets` gelten SELECT, INSERT, UPDATE der Zähler und DELETE für Cleanup. Keine Eigentümer-Mitgliedschaft, DDL, `TRUNCATE`, `GRANT OPTION`, Migrationshistorie, Katalogschreibrechte oder administrativen Attribute. |
+| `stadtconnect_app` | `LOGIN`, Datenbank-`CONNECT`, Schema-`USAGE`, `SELECT` auf `places`. Für `users` gelten SELECT und INSERT sowie UPDATE ausschließlich auf `password_hash`. Für `sessions` und `session_access_tokens` gelten SELECT, INSERT und DELETE für Ablauf bzw. Widerruf. Für `meetups` gelten spaltenbezogene SELECT- und INSERT-Rechte sowie UPDATE auf `id` für die Treffenssperre. Für `participations` gelten SELECT, INSERT und DELETE. Für `rate_limit_buckets` gelten SELECT, INSERT, UPDATE der Zähler und DELETE für Cleanup. Keine Eigentümer-Mitgliedschaft, DDL, `TRUNCATE`, `GRANT OPTION`, Migrationshistorie, Katalogschreibrechte oder administrativen Attribute. |
 
-Für `SELECT … FOR UPDATE` verlangt PostgreSQL zusätzlich UPDATE-Recht auf mindestens einer Spalte. Vorschlag sind für den Prototyp der Rollenprüfung enge Grants auf `sessions.expires_at` und `meetups.title` sowie das ohnehin benötigte `users.password_hash`. Der 24-Stunden-Constraint verhindert eine isolierte Verlängerung der Session. Der Anwendungspfad verwendet kein Titel-Update in S1. Falls selbst dieser Spaltengrant unerwünscht ist, muss S1.2 eine eng begrenzte Sperrschnittstelle mit festem `search_path` oder eine transaktionsgebundene alternative Sperre prüfen. Host- und Kapazitätsentscheidungen bleiben unabhängig davon im Core. [PostgreSQL Privilegien](https://www.postgresql.org/docs/17/ddl-priv.html)
 
 1. Provisioning führt die Rollen- und Ownership-Übernahme einmalig bzw. wiederholbar unter eigener DB-Konfiguration durch. Vorschlag für die bestehende Projekt-DB ist die Weiterverwendung von `public` als dediziertem Anwendungsschema. Bootstrap überträgt das Schema und bestehende App-Objekte an den Schema-Owner. Bestehende `places`-Daten und `_sqlx_migrations` bleiben erhalten. Die bestehende Migration und ihre Prüfsumme bleiben identisch. Expliziter Schema-`search_path` ohne durch App oder `PUBLIC` beschreibbare Schemas. Überflüssige `PUBLIC`-Rechte auf Anwendungsschema und Projekt-DB einschließlich `TEMP` werden entzogen. UUIDs vermeiden Sequenzrechte.
 2. Separater Init-Dienst bei lokalem `docker compose up`. Nach DB-Healthcheck setzt er mit Migrationszugang SQLx-Migrationen unter der vorhandenen Advisory-Sperre um und ergänzt die 25 geprüften Orte idempotent. Nur der Init-Dienst erhält dieses Secret. Ein späterer Release-Job übernimmt dieselbe Rolle. Ein Fehlschlag verhindert die Freigabe neuer App-Replikate. Fehlende Grants oder inkompatible Schemaversionen sollen bei Start/Readiness aus DoS-sparsamem Schema-/Rechteprobe-Pfad auffallen, ohne Zugriff auf SQLx-Historie.

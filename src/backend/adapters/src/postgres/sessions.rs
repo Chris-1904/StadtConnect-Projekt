@@ -191,15 +191,32 @@ impl PostgresSessions {
         .fetch_optional(&mut **transaction)
         .await
         .map_err(database_error)?;
-        let session_end = session_end.ok_or(AuthError::InvalidBearer)?;
+        session_end.ok_or(AuthError::InvalidBearer)?;
         let now = self.transaction_time(transaction).await?;
-        if session_end <= now {
-            return Err(AuthError::InvalidBearer);
-        }
+        self.revalidate_locked(transaction, actor, now).await
+    }
+
+    /// Prüft die Gültigkeit erneut, wenn der Aufrufer die Elternsitzung bereits gesperrt hat.
+    pub(super) async fn revalidate_locked(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        actor: &Authenticated,
+        now: DateTime<Utc>,
+    ) -> Result<(), AuthError> {
         let valid: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM session_access_tokens WHERE token_hash = $1 AND session_id = $2 AND expires_at > $3)",
+            "SELECT EXISTS (
+                SELECT FROM session_access_tokens t JOIN sessions s ON s.id = t.session_id
+                WHERE t.token_hash = $1 AND s.id = $2 AND s.user_id = $3
+                    AND t.expires_at > $4 AND s.expires_at > $4
+            )",
         )
-        .bind(actor.bearer().0.as_slice()).bind(actor.session_id()).bind(now).fetch_one(&mut **transaction).await.map_err(database_error)?;
+        .bind(actor.bearer().0.as_slice())
+        .bind(actor.session_id())
+        .bind(actor.user_id().as_uuid())
+        .bind(now)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(database_error)?;
         if !valid {
             return Err(AuthError::InvalidBearer);
         }

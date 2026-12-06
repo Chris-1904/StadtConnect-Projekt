@@ -18,6 +18,7 @@ use stadtconnect_core::{
         ListPlaces, PlaceReadError,
         accounts::RegisterAccount,
         meetups::{CreateMeetup, GetMeetup, GuestReadLimiter, ListMeetups, MeetupWriteLimiter},
+        participations::ManageParticipation,
         sessions::{AuthenticateBearer, ManageSessions},
     },
 };
@@ -93,6 +94,19 @@ pub fn with_meetup_creation(
     limiter: impl MeetupWriteLimiter + 'static,
 ) -> Router {
     app.merge(meetups::creation::routes(create, auth, limiter))
+}
+
+pub fn with_participations(
+    app: Router,
+    participation: impl ManageParticipation + 'static,
+    auth: Arc<impl AuthenticateBearer + 'static>,
+    limiter: impl MeetupWriteLimiter + 'static,
+) -> Router {
+    app.merge(meetups::participations::routes(
+        participation,
+        auth,
+        limiter,
+    ))
 }
 
 pub fn with_public_meetups(

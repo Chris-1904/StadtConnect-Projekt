@@ -26,5 +26,6 @@ mod tests;
 
 pub mod accounts;
 pub mod meetups;
+pub mod participations;
 
 pub mod sessions;

@@ -1,26 +1,31 @@
-"""HTTP-Vertragstest für Gastansichten und geschützte Anlage über Nginx."""
+"""HTTP-Vertragstest für Gastansichten, Anlage und Teilnahme im isolierten Stack."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
 import os
 from secrets import token_hex
 import subprocess
 import sys
+from threading import Barrier
+from time import monotonic, sleep
 import urllib.error
 import urllib.request
 from uuid import UUID
 
 
-def request(path, status=200, method="GET", data=None, headers=None, with_headers=False):
+def request(path, status=200, method="GET", data=None, headers=None, with_headers=False, endpoint=None):
     req = urllib.request.Request(
-        origin + path, data=data, method=method, headers=headers or {}
+        (endpoint or origin) + path, data=data, method=method, headers=headers or {}
     )
     try:
         response = urllib.request.urlopen(req, timeout=5)
     except urllib.error.HTTPError as error:
         response = error
     with response:
-        assert response.status == status, (method, path, response.status)
+        expected = status if isinstance(status, tuple) else (status,)
+        status = response.status
+        assert status in expected, (method, path, status, expected)
         if path.startswith("/api/meetups"):
             assert response.headers["Cache-Control"] == "no-store"
             assert UUID(response.headers["X-Request-ID"]).version == 4
@@ -44,12 +49,13 @@ def request(path, status=200, method="GET", data=None, headers=None, with_header
 origin, *compose = sys.argv[1:]
 assert len(request("/api/places")) == 25
 assert request("/api/meetups") == {"items": [], "nextCursor": None}
+psql = [
+    *compose, "exec", "-T", "postgres", "sh", "-c",
+    'PGPASSWORD="$POSTGRES_PASSWORD" psql --no-password -h postgres '
+    '-U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -X -qAt',
+]
 subprocess.run(
-    [
-        *compose, "exec", "-T", "postgres", "sh", "-c",
-        'PGPASSWORD="$POSTGRES_PASSWORD" psql --no-password -h postgres '
-        '-U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1',
-    ],
+    psql,
     input="""
         BEGIN;
         INSERT INTO users VALUES ('00000000-0000-0000-0000-000000000001',
@@ -149,11 +155,111 @@ assert revoked["code"] == "AUTH_INVALID_TOKEN"
 assert revoked_headers["WWW-Authenticate"] == 'Bearer realm="stadtconnect", error="invalid_token"'
 assert request(location) == created
 
+def register_participant():
+    credentials = {
+        "email": f"s16-{token_hex(6)}@stud.th-mannheim.de",
+        "password": "s16-synthetic-" + token_hex(16),
+    }
+    name = "S1.6 " + token_hex(8)
+    account = request("/api/auth/register", 201, "POST", json_body({
+        **credentials, "displayName": name, "birthDate": "2000-02-29",
+    }), auth_headers)
+    session = request("/api/auth/login", 200, "POST", json_body(credentials), auth_headers)
+    secrets = (*credentials.values(), name, account["id"], session["sessionId"], session["accessToken"])
+    return {"Authorization": f"Bearer {session['accessToken']}"}, secrets
+
+
+host_session = request("/api/auth/login", 200, "POST", json_body(credentials), auth_headers)
+host_headers = {"Authorization": f"Bearer {host_session['accessToken']}"}
+competition, _ = request(
+    "/api/meetups", 201, "POST", json_body({**payload, "maxParticipants": 2}),
+    {**host_headers, "Content-Type": "application/json"}, True,
+)
+race_id = str(UUID(competition["id"]))
+race_detail = f"/api/meetups/{race_id}"
+participants = f"{race_detail}/participants"
+own = participants + "/me"
+left, left_secrets = register_participant()
+right, right_secrets = register_participant()
+assert request(own, headers=host_headers)["status"] == "host"
+assert request(own, headers=left) == {"meetupId": race_id, "status": "none", "joinedAt": None}
+assert request(own, 403, "DELETE", headers=host_headers)["code"] == "HOST_WITHDRAWAL_FORBIDDEN"
+assert request(own, 401)["code"] == "AUTH_REQUIRED"
+
+replicas = [
+    "http://" + subprocess.check_output(
+        [*compose, "port", "--index", str(index), "backend", "8080"], text=True
+    ).strip()
+    for index in (1, 2)
+]
+assert len(set(replicas)) == 2
+barrier = Barrier(2)
+
+
+def join_on_replica(endpoint, headers):
+    barrier.wait(timeout=2)
+    return request(participants, (201, 409), "POST", headers=headers, with_headers=True, endpoint=endpoint)
+
+
+with subprocess.Popen(psql, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as gate:
+    gate.stdin.write(f"BEGIN; SELECT id FROM meetups WHERE id = '{race_id}' FOR UPDATE;\n")
+    gate.stdin.flush()
+    assert gate.stdout.readline().strip() == race_id
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        futures = [workers.submit(join_on_replica, endpoint, headers)
+                   for endpoint, headers in zip(replicas, (left, right))]
+        try:
+            until = monotonic() + 0.8
+            waiting = 0
+            while monotonic() < until and waiting < 2:
+                gate.stdin.write("SELECT pg_stat_clear_snapshot();\n")
+                gate.stdin.write(
+                    "SELECT count(DISTINCT client_addr) FROM pg_stat_activity "
+                    "WHERE wait_event_type = 'Lock' AND query LIKE "
+                    "'SELECT id FROM meetups WHERE id = $1 FOR UPDATE%';\n"
+                )
+                gate.stdin.flush()
+                assert gate.stdout.readline() == "\n"
+                waiting = int(gate.stdout.readline())
+                if waiting < 2:
+                    sleep(0.01)
+            assert waiting == 2, "Beide Backend-Replikate müssen gleichzeitig an der Treffenssperre warten"
+        finally:
+            gate.stdin.write("COMMIT;\n")
+            gate.stdin.close()
+        results = [future.result() for future in futures]
+assert gate.returncode == 0
+assert sorted(body.get("code", "") for body, _ in results) == ["", "MEETUP_FULL"]
+for (body, response_headers), caller in zip(results, (left, right)):
+    if body.get("code") == "MEETUP_FULL":
+        loser = caller
+    else:
+        winner = caller
+        assert response_headers["Location"] == own
+        assert set(body) == {"meetupId", "status", "joinedAt"}
+        assert body["status"] == "confirmed" and body["meetupId"] == race_id
+        assert datetime.fromisoformat(body["joinedAt"]).utcoffset() == timedelta(0)
+        assert request(own, headers=caller) == body
+
+assert request(race_detail)["availablePlaces"] == 0
+request(own, method="HEAD", headers=winner)
+assert request(participants, 409, "POST", headers=winner)["code"] == "ALREADY_JOINED"
+request(own, 204, "DELETE", headers=loser)
+assert request(race_detail)["availablePlaces"] == 0
+request(own, 204, "DELETE", headers=winner)
+request(own, 204, "DELETE", headers=winner)
+assert request(own, headers=winner)["status"] == "none"
+assert request(race_detail)["availablePlaces"] == 1
+request(participants, 201, "POST", headers=loser)
+assert request(race_detail)["availablePlaces"] == 0
+print("Teilnahmevertrag über Nginx und Konkurrenz um den letzten Platz über zwei Replikate erfolgreich.")
+
 for service in ("backend", "frontend", "postgres"):
     logs = subprocess.check_output(
         [*compose, "logs", "--no-color", "--no-log-prefix", service]
     ).decode(errors="replace")
-    private = (email, password, display_name, bearer, registered["id"], session["sessionId"], marker)
+    private = (email, password, display_name, bearer, registered["id"], session["sessionId"], marker,
+               host_session["accessToken"], host_session["sessionId"], *left_secrets, *right_secrets, race_id)
     assert all(value not in logs for value in private), f"Private Daten im Log von {service}"
     if service == "backend":
         assert created_headers["X-Request-ID"] in logs

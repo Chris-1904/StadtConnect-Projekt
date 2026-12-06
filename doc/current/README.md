@@ -1,6 +1,6 @@
 # Aktuelle Architektur von StadtConnect Mannheim
 
-Der beschriebene Stand umfasst die Foundation, die Registrierung aus S1.2, den Authentifizierungspfad aus S1.3 und die Gastansichten aus S1.4. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
+Der beschriebene Stand umfasst die Foundation, die Registrierung aus S1.2, den Authentifizierungspfad aus S1.3 sowie die Gastansichten, Treffensanlage und Teilnahmeoperationen aus S1.4–S1.6. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
 
 ## Ebene 1 – Systembausteine
 
@@ -68,6 +68,9 @@ Crate-Abhängigkeiten führen von `server` zu `adapters` und `core` sowie von `a
 | `/api/meetups` | GET, HEAD | `200`, `400`, `429`, `500`, `503` | Gastzugriff über Nginx an Loopback. |
 | `/api/meetups` | POST | `201`, `400`, `401`, `413`, `415`, `429`, `500`, `503` | Bearer, JSON bis 8 KiB. `Location` verweist auf das öffentliche Treffendetail. |
 | `/api/meetups/{id}` | GET, HEAD | `200`, `400`, `404`, `429`, `500`, `503` | Gastzugriff über Nginx an Loopback. |
+| `/api/meetups/{id}/participants` | POST | `201`, `400`, `401`, `404`, `409`, `413`, `429`, `500`, `503` | Bearer, leerer Body. `Location` verweist auf die eigene Teilnahme. |
+| `/api/meetups/{id}/participants/me` | GET, HEAD | `200`, `400`, `401`, `404`, `500`, `503` | Bearer, privater Status des eigenen Kontos. |
+| `/api/meetups/{id}/participants/me` | DELETE | `204`, `400`, `401`, `403`, `404`, `409`, `413`, `429`, `500`, `503` | Bearer, leerer Body. Rückzug vor Beginn. |
 | `/api/places` | GET, HEAD | `200`, `500`, `503` | Über Nginx und direkt im Backend-Netz. |
 | `/health` | GET, HEAD | `200` | Direkt im Backend-Netz. |
 | `/ready` | GET, HEAD | `200`, `503` | Direkt im Backend-Netz. |
@@ -106,6 +109,12 @@ Axum gibt den öffentlichen Ortsauszug und ausschließlich den Anzeigenamen des 
 `CreateMeetups` prüft Pflichtfelder, Kapazität, Sport- und Lernfelder sowie eindeutige UTC-Zeitpunkte. PostgreSQL sperrt und revalidiert Elternsitzung und Bearer, liest den realen Katalogort und prüft Kategorie und Start anhand frischer Datenbankzeit. Das Backend übernimmt die Host-ID aus der revalidierten Identität und speichert Treffen und bestätigte Host-Teilnahme in einem Commit. Die Gastprojektion dient zugleich als Antwort auf die Anlage und enthält vom Host ausschließlich den Anzeigenamen.
 
 Die vorhandene PostgreSQL-Quotenlogik zählt bis zu 60 Schreibanfragen pro authentifiziertem Konto und UTC-Minute. Nginx reicht den Request für die 8-KiB-Prüfung an Axum weiter. [HTTP-Spezifikation](openapi.yaml)
+
+## Eigene Teilnahme und Kapazität
+
+Der Bearer bestimmt die Identität für alle Teilnahmeoperationen. GET und HEAD liefern den eigenen Status `host`, `confirmed` oder `none`. Die öffentliche Sicht zählt alle bestätigten Plätze einschließlich des Hosts. Sie gibt weiterhin weder Teilnahmedaten noch IDs der Teilnehmenden aus.
+
+Für Beitritt und Rückzug sperrt PostgreSQL unter READ COMMITTED zuerst die Elternsitzung und anschließend die Treffenszeile. Ein eigenes Statement liest danach DB-Zeit, Start, Kapazität und aktuellen Teilnahmebestand. Die Transaktion prüft Bearer und Sitzung auch nach der Wartezeit am Treffen. Der Core prüft die Startfrist, den Vorrang eines Doppelbeitritts vor Vollbelegung und den Schutz des Host-Platzes. Ein wiederholter Rückzug vor Start liefert 204. Die Antwort entsteht nach dem Commit. Die Schreibquote von 60 Anfragen pro Konto und UTC-Minute gilt gemeinsam mit der Treffensanlage. [HTTP-Spezifikation](openapi.yaml)
 
 ## HTTP-Logging und Metriken
 
@@ -150,7 +159,7 @@ Die Migrationen `0002_create_users.sql` und `0003_create_rate_limit_buckets.sql`
 
 Migration `0004_create_sessions.sql` legt `sessions` und `session_access_tokens` an. UUID bzw. 32-Byte-Digest dienen als Primärschlüssel. Ein eindeutiger Restore-Digest, Konto- und Session-FKs mit Kaskade, endliche Zeitpunkte, feste Laufzeit-Constraints und Ablaufindizes sichern die Schlüsselfelder. `0005_extend_auth_rate_limit_scopes.sql` ergänzt je drei Login- und Restore-Scopes. Ein minütlicher Worker löscht bis zu 100 abgelaufene Sitzungen mit Kaskade sowie bis zu 500 abgelaufene Bearer separat. Restore räumt zuvor abgelaufene Bearer derselben Sitzung auf und hält die Obergrenze von 32 ein. [Schema und Rechte](../target/s1/persistence.md#s13-umgesetzte-rechte)
 
-`0006_create_meetups_and_participations.sql` legt `meetups` und `participations` an. Fremdschlüssel binden Katalogort, Host und Teilnahme an gültige Zeilen. Der aufgeschobene Host-FK erzwingt die Host-Teilnahme beim Commit. CHECKs sichern Zeitfolge, Kapazitätsgrenzen und die artabhängigen Felder. `0007_extend_guest_rate_limit_scopes.sql` ergänzt die beiden Gastquoten. `0008_extend_meetup_write_rate_limit_scope.sql` ergänzt den kontobezogenen Schreibscope. [S1.5-Rechte](../target/s1/persistence.md#s15-umgesetzte-rechte)
+`0006_create_meetups_and_participations.sql` legt `meetups` und `participations` an. Fremdschlüssel binden Katalogort, Host und Teilnahme an gültige Zeilen. Der aufgeschobene Host-FK erzwingt die Host-Teilnahme beim Commit. CHECKs sichern Zeitfolge, Kapazitätsgrenzen und die artabhängigen Felder. `0007_extend_guest_rate_limit_scopes.sql` ergänzt die beiden Gastquoten. `0008_extend_meetup_write_rate_limit_scope.sql` ergänzt den kontobezogenen Schreibscope. [S1.6-Rechte](../target/s1/persistence.md#s16-umgesetzte-rechte)
 
 ## Lokale Verteilung
 
@@ -164,7 +173,7 @@ flowchart LR
     P --- V[(postgres-data)]
 ```
 
-`proxy` verbindet Nginx und Axum. Das interne Netzwerk `data` verbindet Axum und PostgreSQL. Die Standardkonfiguration veröffentlicht den Frontend-Port auf der Loopback-Adresse. Der Backend-Port ist für Compose-Dienste erreichbar und besitzt keine Host-Portfreigabe. Interne Clients rufen `http://backend:8080/metrics` direkt auf. PostgreSQL behält das Volume `postgres-data` an `/var/lib/postgresql/data`. Das Test-Overlay nutzt zusätzlich `test-access`, damit die Integrationstests PostgreSQL über einen separaten Loopback-Port erreichen.
+`proxy` verbindet Nginx und Axum. Das interne Netzwerk `data` verbindet Axum und PostgreSQL. Die Standardkonfiguration veröffentlicht den Frontend-Port auf der Loopback-Adresse. Der Backend-Port ist für Compose-Dienste erreichbar und besitzt keine Host-Portfreigabe. Interne Clients rufen `http://backend:8080/metrics` direkt auf. PostgreSQL behält das Volume `postgres-data` an `/var/lib/postgresql/data`. Im isolierten Test-Stack erreichen die Prüfungen PostgreSQL und die zwei Backend-Replikate über getrennte Loopback-Ports.
 
 | Dienst | Docker-Healthcheck | Startbedingung |
 |---|---|---|
