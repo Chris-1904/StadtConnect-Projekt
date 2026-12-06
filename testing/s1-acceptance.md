@@ -1,6 +1,6 @@
-# Geplante S1-Abnahme
+# S1-Abnahme
 
-Die Fälle sind geplant. Foundation- und Demo-Nachweise sind in der [FR-Matrix](requirements.md) ausgewiesen. Grundlage sind [S1-Regeln](../doc/target/s1/README.md), [REST-Entwurf](../doc/target/s1/api.md), [Sicherheitsentwurf](../doc/target/s1/security.md) und [Implementierungsplan](../plan/s1.md). Fälle zu Vorschlägen gelten mit der jeweils abgestimmten Ausprägung.
+Die Tabelle definiert die Abnahmekriterien. Foundation- und Demo-Nachweise sind in der [FR-Matrix](requirements.md) ausgewiesen. Grundlage sind [S1-Regeln](../doc/target/s1/README.md), [REST-Entwurf](../doc/target/s1/api.md), [Sicherheitsentwurf](../doc/target/s1/security.md) und [Implementierungsplan](../plan/s1.md). Fälle zu Vorschlägen gelten mit der jeweils abgestimmten Ausprägung.
 
 | ID / Bezug | Ebene | Positive und negative Akzeptanzfälle |
 |---|---|---|
@@ -42,3 +42,9 @@ Core-Tests verwenden feste Zeitwerte und Port-Fakes. PostgreSQL-Tests verwenden 
 | S1-SES-02 | PostgreSQL-Integration mit injizierter Uhr prüft Bearer- und Sitzungsende bei Gleichheit, sechs gleichzeitige Einfügeentscheidungen, 32 Bearer, isolierten Widerruf und Cleanup. Compose prüft die Konkurrenz zweier Anmeldungen um den letzten Sitzungsplatz über zwei echte Prozesse. |
 | S1-SES-03 / S1-SEC-01 | Der gezielte Chromium-Test prüft beide Profile, Reload, zwei Tabs, verlorene Restore-Antwort, Cookie-Verarbeitung, echte fremde Origin und eine verspätete Logout-Antwort nach erneutem Login. Instanzwechsel und Wiederanlauf laufen gegen PostgreSQL. Die UI-Zustandsmaschine für Entwürfe und Fachaktionen folgt in S1.7. |
 | S1-SEC-02 / S1-DB-01 / S1-API-01 | Router-Abgleich, Validierung beider OpenAPI-Dokumente, verteilte Quoten und Telemetrieprüfung. PostgreSQL prüft S1.2-Bestand mit bestehendem Konto, Neuinstallation, Neustart, minimale Rechte und 25 reale Orte. |
+
+## S1.8-Nachweise
+
+- `make test` enthält `make check`, das 80-Prozent-Gate, Router- und Vertragsprüfungen, PostgreSQL-Integrationen, lokale Browserprüfungen sowie die Compose-Suiten für Betrieb, Authentifizierung, Treffen und Oberfläche.
+- Die Oberfläche wird über den realen Stack mit Gast, Host, Teilnehmenden und einer unabhängigen Sitzung geprüft. Der Ablauf umfasst Tastaturnavigation, Wiederbelegung, DB-Wiederanlauf und die sichtbare Produktversion. Die Betriebsprobe verifiziert frischen Bestand, die Loopback-Exposition und Backup/Restore der isolierten Testdaten.
+- `make release` verknüpft den Lauf mit den Build-IDs und dem Quellstand. Abnahmeentscheidung und Einschränkungen stehen im S1.8-Abschlussbericht. [Release-Ablauf](../README.md#lokales-release-paket)

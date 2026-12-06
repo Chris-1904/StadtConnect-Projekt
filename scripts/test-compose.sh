@@ -36,6 +36,11 @@ set -- -f compose.yaml -f scripts/compose.ephemeral.yaml
 if [ "$suite" = integration ] || [ "$suite" = meetups ]; then
     set -- "$@" -f compose.test.yaml
 fi
+build_flag=--build
+if [ -n "${STADTCONNECT_TEST_IMAGE_OVERLAY:-}" ]; then
+    set -- "$@" -f "$STADTCONNECT_TEST_IMAGE_OVERLAY"
+    build_flag=--no-build
+fi
 
 compose() {
     docker compose --env-file /dev/null --project-name "$project" "$@"
@@ -67,7 +72,12 @@ cleanup() {
         compose "$@" ps -a >&2 || :
         compose "$@" logs --tail 50 >&2 || :
     fi
-    if ! compose "$@" down --rmi local; then
+    if [ "$build_flag" = --build ]; then
+        set -- "$@" down --rmi local
+    else
+        set -- "$@" down
+    fi
+    if ! compose "$@"; then
         [ "$result" -ne 0 ] || result=1
     fi
     if [ -n "$test_tls_dir" ]; then
@@ -82,13 +92,13 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 if [ "$suite" = integration ]; then
-    compose "$@" up -d --build --wait postgres
+    compose "$@" up -d "$build_flag" --wait postgres
     address=$(compose "$@" port postgres 5432)
     STADTCONNECT_TEST_DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@$address/$POSTGRES_DB?sslmode=disable" \
         cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters \
         postgres_migration_seed_and_places_api -- --ignored
 elif [ "$suite" = meetups ]; then
-    compose "$@" up -d --build --wait --scale backend=2
+    compose "$@" up -d "$build_flag" --wait --scale backend=2
     address=$(compose "$@" port postgres 5432)
     STADTCONNECT_TEST_DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@$address/$POSTGRES_DB?sslmode=disable" \
         cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters \
@@ -98,15 +108,17 @@ elif [ "$suite" = meetups ]; then
         docker compose --env-file /dev/null --project-name "$project" "$@"
 elif [ "$suite" = frontend ]; then
     export STADTCONNECT_CARTO_BROWSER_KEY=synthetic-browser-key
-    compose "$@" up -d --build --wait --scale backend=2
+    compose "$@" up -d "$build_flag" --wait --scale backend=2
     address=$(compose "$@" port frontend 8080)
     export STADTCONNECT_ORIGIN="http://$address"
     compose "$@" up -d --wait --no-deps --scale backend=2 backend
     wait_auth_proxy
+    sh scripts/test-release-stack.sh fresh docker compose --env-file /dev/null --project-name "$project" "$@"
     node StadtConnect/tests/frontend-compose.cjs "$STADTCONNECT_ORIGIN" \
         docker compose --env-file /dev/null --project-name "$project" "$@"
+    sh scripts/test-release-stack.sh restore docker compose --env-file /dev/null --project-name "$project" "$@"
 elif [ "$suite" = auth ]; then
-    compose "$@" up -d --build --wait --scale backend=2
+    compose "$@" up -d "$build_flag" --wait --scale backend=2
     address=$(compose "$@" port frontend 8080)
     export STADTCONNECT_ORIGIN="http://$address"
     compose "$@" up -d --wait --no-deps --scale backend=2 backend
@@ -132,7 +144,6 @@ elif [ "$suite" = auth ]; then
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
         -addext subjectAltName=IP:127.0.0.1 -keyout "$test_tls_dir/server.key" \
         -out "$test_tls_dir/server.pem" >/dev/null 2>&1
-    chmod 644 "$test_tls_dir/server.key"
     python3 - "$test_tls_dir/nginx.conf" <<'PYTHON'
 from pathlib import Path
 from sys import argv
@@ -143,6 +154,9 @@ tls = """listen 8080 ssl;
     ssl_certificate_key /etc/nginx/s13-test.key;"""
 Path(argv[1]).write_text(config.replace("listen 8080;", tls))
 PYTHON
+    # Der Non-Root-Container liest die Mounts auch bei privater Release-Umask.
+    # Das sie enthaltende Host-Verzeichnis bleibt privat.
+    chmod 644 "$test_tls_dir/server.key" "$test_tls_dir/server.pem" "$test_tls_dir/nginx.conf"
     openssl verify -CAfile "$test_tls_dir/server.pem" "$test_tls_dir/server.pem"
     export STADTCONNECT_TEST_TLS_SPKI
     STADTCONNECT_TEST_TLS_SPKI=$(openssl x509 -in "$test_tls_dir/server.pem" -pubkey -noout |
@@ -165,7 +179,7 @@ YAML
 else
     export STADTCONNECT_CARTO_BROWSER_KEY=synthetic-browser-key
     # Ein fehlgeschlagener Init-Dienst muss die Freigabe des Backends blockieren.
-    if compose "$@" -f - up -d --build --wait <<'YAML'
+    if compose "$@" -f - up -d "$build_flag" --wait <<'YAML'
 services:
   migrate:
     environment:

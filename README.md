@@ -54,19 +54,7 @@ Die Alpine-Builds für den Laufzeit-Stack und den inneren Docker-Dienst beziehen
 
 ### Einmalige Konfiguration
 
-Die lokale `.env` ist von Git und vom Docker-Build ausgeschlossen. Für eine Neuinstallation erzeugt dieser Befehl eine private Datei mit unabhängigen Zufallswerten. Er bricht bei einer vorhandenen Datei ab.
-
-```sh
-(
-  set -euC
-  umask 077
-  for variable in POSTGRES_PASSWORD STADTCONNECT_MIGRATOR_PASSWORD STADTCONNECT_APP_PASSWORD \
-      STADTCONNECT_RATE_LIMIT_KEY STADTCONNECT_PROXY_KEY; do
-    generated_value=$(openssl rand -hex 32)
-    printf '%s=%s\n' "$variable" "$generated_value"
-  done > .env
-)
-```
+Bei einer Neuinstallation erzeugt `make init-env` die private lokale `.env` mit unabhängigen Zufallswerten. Bei einem Upgrade die vorhandene Konfiguration und die Zuordnung zum bisherigen Volume beibehalten.
 
 **Upgrade von Phase 0.** Vor dem ersten S1.2-Start den bisherigen Stack anhalten und eine Sicherung der projektspezifischen Datenbank erstellen. Compose-Projektname, Volume `postgres-data` und die bisherigen `POSTGRES_DB`-, `POSTGRES_USER`- und `POSTGRES_PASSWORD`-Werte bleiben die Zuordnung zum Bestand. Ergänze die vier neuen geheimen Werte mit jeweils `openssl rand -hex 32` direkt in der privaten Konfiguration. Der vorhandene initiale Benutzer dient als Bootstrap und muss Eigentümer und Superuser der Projekt-DB sein. Danach `make build` und `make start` ausführen. `provision` übernimmt `public`, `places` und `_sqlx_migrations`. `migrate` prüft die ursprüngliche SQLx-Prüfsumme, wendet die ausstehenden Migrationen an und ergänzt gegebenenfalls fehlende Katalog-IDs. Bei einem Fehler zeigen `docker compose ps -a` und `docker compose logs provision migrate` den betroffenen Schritt. Für die Wiederholung denselben Bestand weiterverwenden.
 
@@ -102,12 +90,12 @@ Compose übergibt den DB-Verbindungsendpunkt als `DATABASE_URL` und die jeweils 
 ### Starten und prüfen
 
 ```sh
+make init-env
 make build
 make start
-make logs
 ```
 
-Im Browser `http://127.0.0.1:8000` öffnen. Nginx liefert die Oberfläche aus und leitet `/api/` an das Backend weiter. Der Browser-Prototyp verwendet den mitgelieferten JavaScript-Katalog. Der Kartenhintergrund benötigt Internet. CARTO kann bei fehlendem gültigem Schlüssel ein Wasserzeichen anzeigen. Für die lokale Vorschau ohne Wasserzeichen einen eigenen, möglichst auf den vorgesehenen Einsatz beschränkten CARTO-Browser-Schlüssel per Laufzeitvariable oder lokaler `.env` bereitstellen. Compose liefert den Schlüssel zur Laufzeit an den Browser. Das Feld ist für diesen explizit öffentlichen Schlüsseltyp vorgesehen. [CARTO-Basemaps-Schlüssel](https://carto.com/basemaps/apikey/)
+Im Browser `http://127.0.0.1:8000` öffnen. Nginx liefert die Oberfläche aus und leitet `/api/` an das Backend weiter. Der Browser lädt Katalog und Treffen über die API. Der Footer zeigt die Produktversion. Der Kartenhintergrund benötigt Internet. CARTO kann bei fehlendem gültigem Schlüssel ein Wasserzeichen anzeigen. Für die lokale Vorschau ohne Wasserzeichen einen eigenen, möglichst auf den vorgesehenen Einsatz beschränkten CARTO-Browser-Schlüssel per Laufzeitvariable oder lokaler `.env` bereitstellen. Compose liefert den Schlüssel zur Laufzeit an den Browser. Das Feld ist für diesen explizit öffentlichen Schlüsseltyp vorgesehen. [CARTO-Basemaps-Schlüssel](https://carto.com/basemaps/apikey/)
 
 ```sh
 curl --fail --show-error http://127.0.0.1:8000/api/places
@@ -115,7 +103,7 @@ docker compose exec -T backend wget -qO- http://127.0.0.1:8080/health
 docker compose exec -T backend wget -qO- http://127.0.0.1:8080/ready
 ```
 
-Ein frisch initialisiertes Volume enthält 25 reale Orte und eine leere `users`-Tabelle. Compose wartet auf `provision`, `migrate` und die Backend-Readiness. `/health` meldet die Liveness des HTTP-Listeners. `/ready` prüft App-Rolle, Rechte, Konto- und Sitzungsrechte sowie den vollständigen Katalog. Beide Prüfpfade sind direkt im Backend-Container erreichbar. `/api/places` liefert bei fehlender Datenbankverbindung ebenfalls `503`.
+Ein frisch initialisiertes Volume enthält 25 reale Orte und keine Konten, Treffen oder Teilnahmen. Compose wartet auf `provision`, `migrate` und die Backend-Readiness. `/health` meldet die Liveness des HTTP-Listeners. `/ready` prüft App-Rolle, Rechte, Konto- und Sitzungsrechte sowie den vollständigen Katalog. Beide Prüfpfade sind direkt im Backend-Container erreichbar. `/api/places` liefert bei fehlender Datenbankverbindung ebenfalls `503`.
 
 ### Registrierung und Anmeldung isoliert prüfen
 
@@ -197,6 +185,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory StadtConnect
 | Befehl | Funktion |
 |---|---|
 | `make help` | Zeigt die verfügbaren Ziele. |
+| `make init-env` | Erzeugt die private lokale Konfiguration für einen frischen Stack. |
 | `make build` | Baut die Laufzeit-Images für Frontend, PostgreSQL, Backend und seine Init-Dienste. |
 | `make start` | Startet den Entwicklungsstack im Hintergrund und wartet auf die Healthchecks. |
 | `make stop` | Hält die Dienste des Entwicklungsstacks an und bewahrt die Daten. |
@@ -217,9 +206,24 @@ Die Docker-Testziele erzeugen jeweils einen eigenen Compose-Projektnamen und ein
 
 Öffne für den Coverage-Bericht `coverage/backend-unit/html/index.html`. Der maschinenlesbare Bericht liegt unter `coverage/backend-unit/llvm-cov.json`. Die Quote zählt ausführbare Zeilen aus den Bibliotheks-Unit-Tests des gesamten produktiven Core. Der Testplan beschreibt den Messbereich, ordnet jede Anforderung den Prüfungen zu und verlinkt die Code-Review-Checkliste. [Testpläne und Qualitätssicherung](testing/README.md)
 
-Die optionalen Tests gegen externe Live-Dienste laufen separat mit `npm --prefix StadtConnect run test:live`. Für die CARTO-Tests muss `STADTCONNECT_CARTO_BROWSER_KEY` im Prozessumfeld gesetzt sein. Testausgaben und Coverage-Berichte sind von Git ausgeschlossen. Die Ziele `release`, `deploy` und `update` folgen in späteren Phasen. [Bekannte Fehler](testing/known-issues.md)
+Die optionalen Tests gegen externe Live-Dienste laufen separat mit `npm --prefix StadtConnect run test:live`. Für die CARTO-Tests muss `STADTCONNECT_CARTO_BROWSER_KEY` im Prozessumfeld gesetzt sein. Testausgaben und Coverage-Berichte sind von Git ausgeschlossen. `make deploy` und `make update` gehören zu späteren Auslieferungsaufgaben. [Bekannte Fehler](testing/known-issues.md)
 
 [Codex-Arbeitsanweisungen](AGENTS.md) · [Ist-Architektur](doc/current/README.md) · [OpenAPI-Spezifikation](doc/current/openapi.yaml) · [arc42-Zielarchitektur](doc/target/README.md) · [Technische Abnahme Phase 0.7](testing/phase-0.7-abnahme.md)
+
+## Lokales Release-Paket
+
+`make release` benötigt Python ab 3.11 und die lokalen Testwerkzeuge. Der Befehl prüft die Produktversion gegen Cargo, npm, HTML und [Changelog](CHANGELOG.md). Bei einem sauberen Arbeitsbaum baut er drei lokale Laufzeit-Images und führt `make test` einmal aus. Die Compose-Tests verwenden genau diese Images. Für eine Prüfung vor dem Commit dient `make release RELEASE_CANDIDATE=1`. Das Manifest kennzeichnet Änderungen anhand von Basis-Commit, Git-Status und SHA-256 des Quellstands.
+
+Unter `release-artifacts/` stehen nach Erfolg die Images als Docker-Archiv, die Compose-Dateien, der Changelog, das Testprotokoll, die Coverage und das Manifest mit Image-IDs und Prüfsummen. Das Manifest entsteht erst nach erfolgreichen Prüfungen. Die Produktversion `0.2.0` und die API-Vertragsversion `0.6.0` sind eigenständige Versionsreihen. [S1-Abnahmeplan](testing/s1-acceptance.md)
+
+Für einen separaten lokalen Start aus dem Archiv die Artefaktdateien in einem eigenen Verzeichnis verwenden. Dort eine neue private `.env` mit den fünf Pflichtwerten einrichten, einen freien Loopback-Port wählen und aus dem Verzeichnis starten.
+
+```sh
+docker image load -i images.tar
+docker compose -p stadtconnect-release-lokal -f compose.yaml -f compose.images.yaml up -d --wait --no-build
+```
+
+Der Stack ist für synthetische Konten im geschlossenen Betrieb vorgesehen.
 
 ## Bedienung
 

@@ -286,6 +286,18 @@ def main():
     assert after["sessionId"] == grants[-1]["sessionId"]
     assert after["sessionExpiresAt"] == grants[-1]["sessionExpiresAt"]
 
+    # Container-Readiness und die Aktualisierung des Nginx-DNS-Upstreams laufen unabhängig.
+    # Die Origin-/Intent-Prüfung antwortet ohne Datenbankzugriff und Quotenverbrauch.
+    for attempt in range(20):
+        response = request(LOGIN, headers={"X-StadtConnect-Intent": None})
+        if response[0] == 403:
+            expect(response, 403, "CSRF_REJECTED")
+            break
+        assert response[0] in (502, 504), "Unerwartete Antwort während der Upstream-Aktualisierung"
+        time.sleep(1)
+    else:
+        raise AssertionError("Nginx erreicht den Auth-Upstream nach dem Neustart nicht")
+
     compose("pause", "postgres")
     try:
         expect(request(LOGIN, data=data), 503, "SERVICE_UNAVAILABLE")

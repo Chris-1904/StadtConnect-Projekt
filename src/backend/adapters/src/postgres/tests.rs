@@ -132,8 +132,9 @@ async fn postgres_migration_seed_and_places_api() {
             (8, true)
         ]
     );
-    let tables: Vec<String> = sqlx::query_scalar(
-        "SELECT tablename::text FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
+    let tables: Vec<(String, String)> = sqlx::query_as(
+        "SELECT tablename::text, tableowner::text FROM pg_tables
+         WHERE schemaname = 'public' ORDER BY tablename",
     )
     .fetch_all(&admin)
     .await
@@ -150,6 +151,7 @@ async fn postgres_migration_seed_and_places_api() {
             "sessions",
             "users"
         ]
+        .map(|table| (table.to_owned(), "stadtconnect_owner".to_owned()))
     );
     let isolation: String = sqlx::query_scalar("SHOW transaction_isolation")
         .fetch_one(&pool)
@@ -334,13 +336,6 @@ async fn assert_privileges(admin_url: &str, app: &PgPool, migrator_url: &str, ad
             .await
             .unwrap();
     assert!(!owner_login);
-    let owners: Vec<String> = sqlx::query_scalar(
-        "SELECT tableowner::text FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
-    )
-    .fetch_all(admin)
-    .await
-    .unwrap();
-    assert_eq!(owners, ["stadtconnect_owner"; 6]);
     let migrator = admin_pool(migrator_url).await;
     assert!(
         sqlx::query("SELECT * FROM _sqlx_migrations")

@@ -1,6 +1,6 @@
 # Aktuelle Architektur von StadtConnect Mannheim
 
-Der beschriebene Stand umfasst die Foundation, die Registrierung aus S1.2, den Authentifizierungspfad aus S1.3 sowie die Gastansichten, Treffensanlage und Teilnahmeoperationen aus S1.4–S1.6. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
+Der beschriebene Stand umfasst den S1-Fullstack für Produktversion 0.2.0. Der REST-Vertrag hat die eigenständige Version 0.6.0. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
 
 ## Ebene 1 – Systembausteine
 
@@ -33,12 +33,12 @@ flowchart LR
     Server --> Application[core::application]
     Server --> Crypto[adapters::crypto / Argon2id]
     Server --> Postgres[adapters::postgres]
-    HTTP --> In[core::ports / Katalog, Registrierung und Sitzungen]
+    HTTP --> In[core::ports / Katalog, Konten, Treffen und Teilnahme]
     Postgres -->|implementiert| Out[core::ports / ausgehende Ports]
     Crypto -->|implementiert| Out
     Application -. implementiert .-> In
     Application --> Out
-    In --> Domain[core::domain / Orte und Konten]
+    In --> Domain[core::domain / Orte, Konten und Treffen]
     Out --> Domain
     Application --> Domain
     Postgres --> Domain
@@ -49,8 +49,8 @@ flowchart LR
 |---|---|
 | `server` | Liest die Umgebung und verdrahtet Adapter und Anwendungsfälle. Das Binary hat getrennte Modi für HTTP-Betrieb, Provisioning und Migration. |
 | `adapters::http` | Setzt den REST-Vertrag mit Axum um, bildet Fachobjekte auf JSON-Antworten ab und übersetzt Fehler in HTTP-Statuscodes. Stellt Liveness, Readiness und Metriken bereit. Die Middleware vergibt Request-IDs und erfasst HTTP-Ereignisse. |
-| `core::ports` | Verträge für Katalog, Registrierung, Zugangsdaten, Sitzungen, Bearer-Identität, Kryptografie, Quoten und Uhr. |
-| `core::application` | `ListCatalogPlaces` liest den Katalog. `RegisterUniversityAccount` koordiniert Quoten, Fachregeln, Hashing und Kontoeinfügung. `AccountSessions` prüft die Zugangsdaten, verwaltet Sitzungen und liefert eine geprüfte Identität. |
+| `core::ports` | Verträge für Katalog, Registrierung, Zugangsdaten, Sitzungen, Bearer-Identität, Treffen, Teilnahmen, Kryptografie, Quoten und Uhr. |
+| `core::application` | `ListCatalogPlaces` liest den Katalog. `RegisterUniversityAccount` koordiniert Quoten, Fachregeln, Hashing und Kontoeinfügung. `AccountSessions` prüft die Zugangsdaten, verwaltet Sitzungen und liefert eine geprüfte Identität. `PublicMeetups`, `CreateMeetups` und `Participations` koordinieren Gastabfragen, Anlage und Teilnahme. |
 | `core::domain` | Modelliert Ortsidentität, Lage, Kategorien und Herkunft mit `Place` und `PlaceSource`. Quellenabhängige Geometrien und Detailfelder behalten ihre JSON-Struktur. Die Regel für die Erstbefüllung verlangt 25 reale Orte mit eindeutigen IDs. Konten verwenden validierte Mailbox, Anzeigename, Geburtsdatum und Passwortlänge. |
 | `adapters::postgres` | SQLx-Pool, kontrollierte Initialisierung, Katalog-Leseadapter, Konten, Sitzungs- und Bearer-Digests, transaktionale Sperren und persistente Quoten. |
 | `adapters::crypto` | Argon2id mit zufälligen Salts und gemeinsamer Begrenzung auf zwei Blocking-Jobs pro Instanz. `OpaqueTokens` erzeugt und prüft SHA-256-Digests kanonischer Base64url-Geheimnisse. |
@@ -192,3 +192,9 @@ Seit Phase 0.4 definiert `.devcontainer/` die gemeinsame Toolchain auf Debian 13
 Das Makefile ruft die bestehenden Cargo-, npm- und Compose-Befehle auf. `make integration-tests` ergänzt den PostgreSQL-Stack um das Test-Overlay für den Loopback-Zugriff. `make e2e-tests` führt die vorhandenen lokalen Playwright-Tests aus und prüft anschließend den vollständigen Stack über Nginx. Der Smoke-Test lädt das Frontend und ruft `/api/places` separat über dieselbe Origin ab. Die Betriebsprüfung vergleicht Metriken vor und nach HTTP-Anfragen, korreliert Request-IDs mit den JSON-Logs und prüft mit synthetischen Testwerten die Vertraulichkeit von Anfrageinhalten. Sie pausiert die Testdatenbank und prüft Liveness, Readiness, Fehlerzähler und Wiederherstellung. `make auth-e2e-tests` prüft Login, Restore und Logout über zwei Replikate sowie die reale Cookie-Verarbeitung in Chromium mit Nginx über HTTP und HTTPS. `make frontend-e2e-tests` prüft die integrierten Formulare, Gastfilter, Teilnahme aus getrennten Browserkontexten, Token-Schutz und DB-Ausfall. Die Docker-Testläufe verwenden pro Lauf ein eigenes Compose-Projekt, einen dynamischen Loopback-Port und eine PostgreSQL-Datenbank im Arbeitsspeicher. [Make-Befehle](../../README.md#make-befehle)
 
 Seit Phase 0.6 enthält der Dev-Container `cargo-llvm-cov` und die passenden LLVM-Werkzeuge der Rust-Toolchain. `make unit-tests` misst die Zeilenabdeckung mit den isolierten Bibliotheks-Unit-Tests des Core und verlangt mindestens 80 Prozent. `make test` führt auch die statischen Prüfungen aus. Der FR-Testplan und die Review-Checkliste ergänzen die Arbeitsanweisungen. Release, Deployment und Update bleiben Aufgaben späterer Phasen. [Testpläne](../../testing/README.md) · [Codex-Arbeitsanweisungen](../../AGENTS.md)
+
+## S1-Oberfläche und lokales Release
+
+Registrierung, Login, Reload, Logout, Katalog, Treffen und Teilnahmestatus nutzen die Same-Origin-API. Web Storage hält ausschließlich Komfortfilter. Die Pflichtfilter Kategorie, Bezirk, Datum und „Heute“ gelten serverseitig über alle Cursor-Seiten. Suche, „Nur freie Plätze“ und „Diese Woche“ wirken seitenübergreifend auf die bereits geladenen Einträge. Die Oberfläche zeigt die Grenze an, solange weitere Seiten verfügbar sind.
+
+Die Produktversion steht im Footer und ist mit `stadtconnect-server --version` im Backend-Image abrufbar. Die lokale Release-Automatisierung verbindet Docker-Image-IDs, Git-Basis, Quell-Hash und Tests im Manifest. [Lokales Release-Paket](../../README.md#lokales-release-paket)

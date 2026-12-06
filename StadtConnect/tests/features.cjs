@@ -78,6 +78,24 @@ async function main() {
     await page.keyboard.press('Escape');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     console.log('Frontend-Funktionen bestanden. Cursor, Filter, Berliner Darstellung, Frühjahrslücke und explizite Herbstwahl.');
+
+    const loginPage = await context.newPage();
+    let restores = 0;
+    await loginPage.route('**/api/auth/session/restore', route => {
+      restores++;
+      return route.fulfill(restores === 1
+        ? { status: 401, json: { code: 'AUTH_INVALID_COOKIE' } }
+        : signedIn);
+    });
+    await loginPage.route('**/api/auth/login', route => route.abort());
+    await loginPage.goto(origin + '/#/profil');
+    await loginPage.getByRole('button', { name: 'Anmelden', exact: true }).click();
+    const loginForm = loginPage.locator('#loginForm');
+    await loginForm.locator('[name=email]').fill('browser-login@stud.th-mannheim.de');
+    await loginForm.locator('[name=password]').fill('synthetisches testpasswort');
+    await loginForm.getByRole('button', { name: 'Anmelden', exact: true }).click();
+    await loginForm.getByText('Der Server ist nicht erreichbar. Bitte versuche es erneut.').waitFor();
+    assert.equal(restores, 1, 'Ein fehlgeschlagener Login übernimmt keine andere Cookie-Sitzung');
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

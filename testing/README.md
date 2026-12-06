@@ -42,8 +42,8 @@ openapi-spec-validator doc/current/openapi.yaml doc/target/s1/openapi.yaml
 
 `cargo-llvm-cov` 0.9.3 verwendet LLVM Source-Based Coverage aus der Rust-Komponente `llvm-tools-preview`. Gemessen werden die ausführbaren Quellzeilen des gesamten produktiven Crates `stadtconnect-core` unter `src/backend/core/src/`:
 
-- `core::domain` enthält die Katalogregel und die Account-Validierung für Anzeigename, Mailbox, Geburtsdatum und Passwortlänge.
-- `core::application` enthält `ListCatalogPlaces` und den Registrierungsanwendungsfall.
+- `core::domain` enthält Katalog-, Konto-, Sitzungs-, Treffens- und Teilnahmeregeln.
+- `core::application` enthält die Anwendungsfälle für Katalog, Registrierung, Sitzungen, Treffen und Teilnahme.
 - `core::ports` definiert die Ein- und Ausgabeports und fachlichen Lesefehler. Deklarationen ohne ausführbare Zeilen tragen keine Zeilen zur Quote bei. Das gilt auch für das Crate-Wurzelmodul und reine Datendeklarationen.
 
 Der PostgreSQL-Adapter interpretiert die JSON-Schemaversion und persistiert den validierten Katalog. Sein technischer Code, SQL-Constraints, HTTP-Mapping, Middleware und Serverstart werden in den jeweiligen Prüfungen abgedeckt. Tests für diese Schichten laufen außerhalb der Coverage-Messung, ebenso Browser und E2E. Es gibt keine projektspezifische Ausschlussliste. Unit-Testcode liegt in `tests.rs`, die cargo-llvm-cov standardmäßig aus der Auswertung nimmt. Neue produktive Core-Module fallen automatisch in den Messbereich. Neue Fachregeln gehören in den Core.
@@ -82,3 +82,7 @@ Die Referenzmessung wärmt einen Hash auf. Danach werden 20 einzelne Aufrufe und
 cargo test --locked --manifest-path src/backend/Cargo.toml -p stadtconnect-adapters \
   --release argon2id_release_benchmark -- --ignored --nocapture
 ```
+
+## Release-Nachweise
+
+`make release` führt `make test` mit den für das Release gebauten Images aus. Das Manifest ordnet das gemeinsame Testprotokoll einschließlich Browser- und Compose-Nachweisen dem Quellstand und den Image-IDs zu. Die S1-Frontend-Suite prüft zusätzlich die Produktversion im Footer, unveröffentlichte Backend-/DB-Ports, die Bestandsfreiheit einer Neuinstallation und die Wiederherstellung einer Sicherung in eine separate flüchtige Datenbank.

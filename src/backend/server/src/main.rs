@@ -64,6 +64,10 @@ async fn run_mode() -> io::Result<()> {
     match mode.as_deref().and_then(std::ffi::OsStr::to_str) {
         None if mode.is_none() => serve().await,
         Some("serve") => serve().await,
+        Some("--version") => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         Some("provision") => {
             let url = required_env("DATABASE_URL")?;
             let migrator = Zeroizing::new(required_env("STADTCONNECT_MIGRATOR_PASSWORD")?);

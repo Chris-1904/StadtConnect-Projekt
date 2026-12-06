@@ -308,7 +308,7 @@ function render(){
   if(leafletMap){mapResizeObserver?.disconnect();leafletMap.remove();leafletMap=null;markerLayer=null;markerIndex.clear()}
   let content=ui.page==='Entdecken'?discover():ui.page==='Aktivitäten'?activities():ui.page==='Gruppen'?laterFeature('Gruppen'):ui.page==='Chats'?laterFeature('Chats'):profile();
   document.getElementById('app').innerHTML=header()+`<main class="shell page-${ui.page==='Entdecken'?'discover':ui.page==='Aktivitäten'?'activities':ui.page==='Gruppen'?'groups':ui.page==='Chats'?'chats':'profile'}" id="main" tabindex="-1">${content}
-  <footer class="footer">StadtConnect Mannheim · Studienprojekt · Stadt Mannheim · Leaflet / OpenStreetMap / CARTO · Keine Reservierung${dataCredits()}</footer></main>`;
+  <footer class="footer">StadtConnect Mannheim · Studienprojekt · Stadt Mannheim · Leaflet / OpenStreetMap / CARTO · Keine Reservierung · <span id="productVersion">Version ${escapeHtml(document.querySelector('meta[name=stadtconnect-version]')?.content)}</span>${dataCredits()}</footer></main>`;
   if(ui.page==='Entdecken'&&!ui.detail){mountMap();updatePlacesStatus()}
 }
 const PAGE_SLUGS={'Entdecken':'entdecken','Aktivitäten':'aktivitaeten','Gruppen':'gruppen','Chats':'chats','Mein Profil':'profil'};

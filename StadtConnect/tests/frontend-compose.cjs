@@ -76,13 +76,19 @@ async function main() {
     const document = await guest.goto(origin);
     assert.match(document.headers()['content-security-policy'], /script-src 'self'/);
     assert.equal(document.headers()['referrer-policy'], 'no-referrer');
+    const buildVersion = await guest.locator('meta[name=stadtconnect-version]').getAttribute('content');
+    assert.match(buildVersion, /^\d+\.\d+\.\d+$/);
+    assert.equal(buildVersion, process.env.STADTCONNECT_RELEASE_VERSION || buildVersion);
+    assert.equal(await guest.locator('#productVersion').innerText(), 'Version ' + buildVersion);
     await guest.locator('.leaflet-tile-loaded').first().waitFor();
     await guest.locator('[data-action=mobile-mode][data-mode=list]').click();
     await guest.locator('.place-row').first().waitFor();
     assert.deepEqual((await guest.locator('.place-row').evaluateAll(rows => rows.map(row => row.dataset.placeCard))).sort(),
       items.map(item => item.id).sort());
     assert.ok(await guest.evaluate(() => markerIndex.size === 25 && document.documentElement.scrollWidth <= innerWidth));
-    await navigate(guest, 'Aktivitäten');
+    const activityNav = guest.locator('.nav').getByRole('button', { name: 'Aktivitäten', exact: true });
+    await activityNav.focus();
+    await guest.keyboard.press('Enter');
     await checkText(guest, 'Keine passenden Aktivitäten.');
     await navigate(guest, 'Mein Profil');
     await action(guest, 'login').waitFor();
@@ -225,6 +231,10 @@ async function main() {
     await checkText(independent, 'Synthetische Teilnahme');
     await independent.goto(detailUrl);
     await action(independent,'join').waitFor();
+    const rejoin = response(independent, participationPath, 'POST');
+    await action(independent,'join').click();
+    assert.equal((await rejoin).status(), 201);
+    await checkText(independent, '2/2 Teilnehmende');
     console.log('OK Registrierung HS, getrennte Konten, Platzkonflikte, Reload, Rückzug und Logout mit unabhängiger Sitzung');
 
     compose('exec','-T','postgres','sh','-c',

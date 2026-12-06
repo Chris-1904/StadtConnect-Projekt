@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build start stop logs check format unit-tests coverage rust-tests node-tests python-tests integration-tests meetup-tests e2e-tests browser-tests compose-e2e-tests auth-e2e-tests frontend-e2e-tests test
+.PHONY: help build start stop logs init-env check format unit-tests coverage rust-tests node-tests python-tests integration-tests meetup-tests e2e-tests browser-tests compose-e2e-tests auth-e2e-tests frontend-e2e-tests test release
 
 BACKEND := src/backend/Cargo.toml
 CARGO_WORKSPACE := --locked --manifest-path $(BACKEND) --workspace
@@ -15,6 +15,9 @@ help:                ## Verfügbare Ziele anzeigen
 
 build:               ## Laufzeit-Images mit Compose bauen
 	docker compose build
+
+init-env:            ## Lokale Zugangsdaten erzeugen und bestehende Konfiguration erhalten
+	@sh scripts/init-env.sh
 
 start:               ## Entwicklungsstack starten und auf Healthchecks warten
 	docker compose up -d --wait
@@ -72,3 +75,6 @@ frontend-e2e-tests:   ## S1-Oberfläche über Nginx, Rust und PostgreSQL prüfen
 
 test:                ## Alle lokalen Pflichtprüfungen einschließlich make check und Compose ausführen
 	$(MAKE) --keep-going check unit-tests integration-tests meetup-tests e2e-tests
+
+release:             ## Geschlossene Laufzeit-Images bauen, vollständig testen und lokal archivieren
+	+python3 scripts/release.py

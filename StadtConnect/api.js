@@ -103,11 +103,7 @@ const api = (() => {
     restore: () => auth(restore),
     register: body => request('/api/auth/register', { method: 'POST', body }),
     login: body => auth(async () => {
-      try {
-        setSession(await request('/api/auth/login', { method: 'POST', body, cookie: true }), 'login');
-      } catch (error) {
-        if (error.status !== 0 || !await restore()) throw error;
-      }
+      setSession(await request('/api/auth/login', { method: 'POST', body, cookie: true }), 'login');
     }),
     async logout() {
       const id = session?.sessionId;
