@@ -168,6 +168,8 @@ Phase 0 kann für den lokalen Einstieg in S1 abgeschlossen werden. Der Katalog, 
 
 ## 15. Konkreter Implementierungsplan für S1
 
+Die folgenden Vorschläge dokumentieren den Abnahmestand der Foundation. Für die Weiterarbeit gelten die [S1.1-Grundlagen](../doc/target/s1/README.md), der [Paketplan](../plan/s1.md) und die [aktuelle Teststrategie](README.md#pruefstrategie-je-aenderung).
+
 | Arbeitspaket | Umsetzung und Abnahmekriterium |
 |---|---|
 | 1. Vertrag und Module | Core-Module für Konten und Treffen mit schmalen ein- und ausgehenden Ports, fester Testuhr und typisierten Fehlern. OpenAPI pro Arbeitspaket mit öffentlichen GETs und Bearer für geschützte Schreibpfade ergänzen. Für neue Fehler `application/problem+json` mit festen Codes, Feldfehlern und Request-ID verwenden. Bestehende Katalogoperation bleibt kompatibel. |

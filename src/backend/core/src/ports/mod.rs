@@ -19,3 +19,10 @@ pub trait ListPlaces: Send + Sync {
 pub trait PlaceRepository: Send + Sync {
     fn find_all(&self) -> impl Future<Output = Result<Vec<Place>, PlaceReadError>> + Send;
 }
+
+pub mod accounts;
+pub mod meetups;
+pub mod participations;
+pub mod time;
+
+pub mod sessions;

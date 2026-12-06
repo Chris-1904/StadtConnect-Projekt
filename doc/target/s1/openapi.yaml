@@ -1,0 +1,1152 @@
+# S1-Entwurf. Implementierter Vertrag: ../../current/openapi.yaml
+openapi: 3.1.2
+info:
+  title: StadtConnect Mannheim – S1-Vertragsentwurf
+  version: 0.1.0-draft
+  description: Geplante Operationen für S1. Der Host ist ein Platzhalter. Der implementierte Vertrag steht in doc/current/openapi.yaml.
+x-implementation-status: planned
+servers:
+  - url: https://stadtconnect-s1.invalid
+    description: Reservierter Beispielhost für den Vertragsentwurf
+tags:
+  - name: Konten und Sitzungen
+  - name: Treffen
+  - name: Teilnahmen
+paths:
+  /api/auth/register:
+    post:
+      operationId: registerAccount
+      x-implementation-status: implemented
+      summary: Konto registrieren
+      tags:
+        - Konten und Sitzungen
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Intent'
+        - $ref: '#/components/parameters/FetchSite'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+      responses:
+        '201':
+          description: Konto angelegt
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisteredAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '409':
+          $ref: '#/components/responses/EmailConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/login:
+    post:
+      operationId: login
+      summary: Sitzung beginnen
+      tags:
+        - Konten und Sitzungen
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Intent'
+        - $ref: '#/components/parameters/FetchSite'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+      responses:
+        '200':
+          description: Sitzung und Bearer ausgegeben
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/RestoreSetCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '409':
+          $ref: '#/components/responses/SessionLimit'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/session/restore:
+    post:
+      operationId: restoreSession
+      summary: Bearer aus bestehender Sitzung ausgeben
+      tags:
+        - Konten und Sitzungen
+      security:
+        - RestoreCookie: []
+        - DevRestoreCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Intent'
+        - $ref: '#/components/parameters/FetchSite'
+      responses:
+        '200':
+          description: Neuer Bearer für die bestehende Sitzung
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/SessionNotRestorable'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RestoreRateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/logout:
+    post:
+      operationId: logout
+      summary: Aktuelle Sitzung widerrufen
+      tags:
+        - Konten und Sitzungen
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Intent'
+        - $ref: '#/components/parameters/FetchSite'
+      responses:
+        '204':
+          description: Aktuelle Sitzung widerrufen
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+        '403':
+          $ref: '#/components/responses/CsrfRejected'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/meetups:
+    get:
+      operationId: listMeetups
+      summary: Kommende Treffen auflisten
+      tags:
+        - Treffen
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TypeFilter'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/DistrictFilter'
+        - $ref: '#/components/parameters/DateFilter'
+        - $ref: '#/components/parameters/TodayFilter'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Öffentliche Trefferseite
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    head:
+      operationId: headMeetups
+      summary: Status der Treffenübersicht abrufen
+      tags:
+        - Treffen
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TypeFilter'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/DistrictFilter'
+        - $ref: '#/components/parameters/DateFilter'
+        - $ref: '#/components/parameters/TodayFilter'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Öffentliche Trefferseite
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '400':
+          $ref: '#/components/responses/BadRequestHead'
+        '429':
+          $ref: '#/components/responses/RateLimitedHead'
+        '500':
+          $ref: '#/components/responses/InternalErrorHead'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableHead'
+    post:
+      operationId: createMeetup
+      summary: Treffen anlegen
+      tags:
+        - Treffen
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeetupCreation'
+      responses:
+        '201':
+          description: Treffen mit Host-Teilnahme angelegt
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/meetups/{id}:
+    parameters:
+      - $ref: '#/components/parameters/MeetupId'
+    get:
+      operationId: getMeetup
+      summary: Treffendetails abrufen
+      tags:
+        - Treffen
+      security: []
+      responses:
+        '200':
+          description: Öffentliches Treffendetail
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/MeetupNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    head:
+      operationId: headMeetup
+      summary: Status der Treffendetails abrufen
+      tags:
+        - Treffen
+      security: []
+      responses:
+        '200':
+          description: Öffentliches Treffendetail
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '400':
+          $ref: '#/components/responses/BadRequestHead'
+        '404':
+          $ref: '#/components/responses/MeetupNotFoundHead'
+        '429':
+          $ref: '#/components/responses/RateLimitedHead'
+        '500':
+          $ref: '#/components/responses/InternalErrorHead'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableHead'
+  /api/meetups/{id}/participants:
+    parameters:
+      - $ref: '#/components/parameters/MeetupId'
+    post:
+      operationId: joinMeetup
+      summary: Treffen beitreten
+      tags:
+        - Teilnahmen
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Eigene Teilnahme bestätigt
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnParticipation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+        '404':
+          $ref: '#/components/responses/MeetupNotFound'
+        '409':
+          $ref: '#/components/responses/JoinConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/meetups/{id}/participants/me:
+    parameters:
+      - $ref: '#/components/parameters/MeetupId'
+    get:
+      operationId: getOwnParticipation
+      summary: Eigene Teilnahme abrufen
+      tags:
+        - Teilnahmen
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Private Teilnahmeauskunft
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnParticipation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+        '404':
+          $ref: '#/components/responses/MeetupNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    head:
+      operationId: headOwnParticipation
+      summary: Status der eigenen Teilnahmeauskunft abrufen
+      tags:
+        - Teilnahmen
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Private Teilnahmeauskunft
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '400':
+          $ref: '#/components/responses/BadRequestHead'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorizedHead'
+        '404':
+          $ref: '#/components/responses/MeetupNotFoundHead'
+        '500':
+          $ref: '#/components/responses/InternalErrorHead'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableHead'
+    delete:
+      operationId: withdrawParticipation
+      summary: Eigene Teilnahme zurückziehen
+      tags:
+        - Teilnahmen
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: Eigene Teilnahme entfernt oder bereits abwesend
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+        '403':
+          $ref: '#/components/responses/HostWithdrawal'
+        '404':
+          $ref: '#/components/responses/MeetupNotFound'
+        '409':
+          $ref: '#/components/responses/MeetupStarted'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+    RestoreCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-stadtconnect_restore
+      description: Wiederherstellungsgeheimnis für HTTPS. Ausschließlich am Restore-Endpunkt akzeptiert.
+    DevRestoreCookie:
+      type: apiKey
+      in: cookie
+      name: stadtconnect_dev_restore
+      description: Separater Cookie-Name ausschließlich für den expliziten lokalen HTTP-Loopback-Modus.
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: Konfigurierte eigene Origin mit exaktem Schema, Host und Port.
+      schema: {type: string}
+    Intent:
+      name: X-StadtConnect-Intent
+      in: header
+      required: true
+      schema: {const: same-origin}
+    FetchSite:
+      name: Sec-Fetch-Site
+      in: header
+      description: Ein vorhandener Fetch-Metadata-Header muss Same-Origin signalisieren.
+      schema: {const: same-origin}
+    MeetupId:
+      name: id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Uuid'}
+    TypeFilter:
+      name: type
+      in: query
+      schema: {$ref: '#/components/schemas/Kind'}
+    CategoryFilter:
+      name: category
+      in: query
+      schema: {$ref: '#/components/schemas/Category'}
+    DistrictFilter:
+      name: district
+      in: query
+      schema: {$ref: '#/components/schemas/District'}
+    DateFilter:
+      name: date
+      in: query
+      description: Lokaler Kalendertag in Europe/Berlin.
+      schema: {$ref: '#/components/schemas/CalendarDate'}
+    TodayFilter:
+      name: today
+      in: query
+      description: Heutiger Berliner Tag. Ein abweichendes zusätzliches Datum ist ungültig.
+      schema: {type: boolean, default: false}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+    Cursor:
+      name: cursor
+      in: query
+      description: nextCursor der vorherigen Seite mit demselben Filtersatz.
+      schema: {$ref: '#/components/schemas/CursorValue'}
+  headers:
+    RequestId:
+      required: true
+      schema: {type: string, format: uuid}
+      description: Servergenerierte UUID v4, identisch mit requestId im Fehlerbody.
+    NoStore:
+      required: true
+      schema: {const: no-store}
+    RestoreSetCookie:
+      required: true
+      description: Hostgebundener, befristeter HttpOnly-Cookie mit SameSite=Strict, im HTTPS-Modus zusätzlich Secure.
+      schema: {type: string}
+    Location:
+      required: true
+      schema: {type: string, format: uri-reference}
+    RetryAfter:
+      required: true
+      schema: {type: integer, minimum: 1}
+      description: Ganze Sekunden bis zum maßgeblichen Fensterende bzw. freien Bearer-Platz.
+    CredentialsChallenge:
+      required: true
+      schema: {const: 'StadtConnect-Credentials realm="stadtconnect"'}
+    RestoreChallenge:
+      required: true
+      schema: {const: 'StadtConnect-Session realm="stadtconnect"'}
+    BearerChallenge:
+      required: true
+      schema:
+        enum: ['Bearer realm="stadtconnect"', 'Bearer realm="stadtconnect", error="invalid_token"']
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    CalendarDate:
+      type: string
+      format: date
+      pattern: '^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    UtcInstant:
+      type: string
+      format: date-time
+      pattern: '^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\.[0-9]{1,6})?Z$'
+    DisplayName:
+      type: string
+      minLength: 1
+      maxLength: 80
+    Email:
+      type: string
+      format: email
+      minLength: 3
+      maxLength: 254
+      description: ASCII-Dot-Atom-Mailbox, exakte Freigabeliste für die Domain bei Registrierung.
+    Password:
+      type: string
+      minLength: 15
+      maxLength: 128
+      writeOnly: true
+    Account:
+      type: object
+      required: [id, displayName]
+      properties:
+        id: {$ref: '#/components/schemas/Uuid'}
+        displayName: {$ref: '#/components/schemas/DisplayName'}
+      additionalProperties: false
+    RegisteredAccount:
+      type: object
+      required: [id, displayName, createdAt]
+      properties:
+        id: {$ref: '#/components/schemas/Uuid'}
+        displayName: {$ref: '#/components/schemas/DisplayName'}
+        createdAt: {$ref: '#/components/schemas/UtcInstant'}
+      additionalProperties: false
+    Registration:
+      type: object
+      required: [displayName, email, birthDate, password]
+      properties:
+        displayName: {$ref: '#/components/schemas/DisplayName'}
+        email: {$ref: '#/components/schemas/Email'}
+        birthDate: {$ref: '#/components/schemas/CalendarDate'}
+        password: {$ref: '#/components/schemas/Password'}
+      additionalProperties: false
+    Login:
+      type: object
+      required: [email, password]
+      properties:
+        email: {$ref: '#/components/schemas/Email'}
+        password: {$ref: '#/components/schemas/Password'}
+      additionalProperties: false
+    SessionResponse:
+      type: object
+      required: [account, sessionId, tokenType, accessToken, accessTokenExpiresAt, sessionExpiresAt]
+      properties:
+        account: {$ref: '#/components/schemas/Account'}
+        sessionId: {$ref: '#/components/schemas/Uuid'}
+        tokenType: {const: Bearer}
+        accessToken: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+        accessTokenExpiresAt: {$ref: '#/components/schemas/UtcInstant'}
+        sessionExpiresAt: {$ref: '#/components/schemas/UtcInstant'}
+      additionalProperties: false
+    Kind: {type: string, enum: [sport, study]}
+    Category:
+      type: string
+      enum: [BMX-Anlagen, Basketballplätze, Bibliotheken, Calisthenics-Anlagen, Fußballplätze / Bolzplätze, Laufbahnen, Skateparks, Tischtennisplatten]
+    District: {type: string, enum: [Lindenhof, Neckarau, Rheinau]}
+    Level: {type: string, enum: [all, beginner, advanced]}
+    Title: {type: string, minLength: 1, maxLength: 90}
+    Description: {type: string, minLength: 1, maxLength: 800}
+    MeetingPoint: {type: string, minLength: 1, maxLength: 180}
+    Topic: {type: string, minLength: 1, maxLength: 100}
+    PlaceId: {type: string, minLength: 1, maxLength: 128}
+    PlaceSummary:
+      type: object
+      required: [id, name, district]
+      properties:
+        id: {$ref: '#/components/schemas/PlaceId'}
+        name: {type: string, minLength: 1}
+        district: {$ref: '#/components/schemas/District'}
+      additionalProperties: false
+    Capacity: {type: integer, minimum: 2, maximum: 50}
+    NullableInstant:
+      anyOf:
+        - {$ref: '#/components/schemas/UtcInstant'}
+        - {type: 'null'}
+    CursorValue: {type: string, minLength: 1, maxLength: 192, pattern: '^[A-Za-z0-9_-]+$'}
+    MeetupCreation:
+      type: object
+      required: [kind, category, title, placeId, startsAt, meetingPoint, maxParticipants]
+      properties:
+        kind: {$ref: '#/components/schemas/Kind'}
+        category: {$ref: '#/components/schemas/Category'}
+        title: {$ref: '#/components/schemas/Title'}
+        description: {$ref: '#/components/schemas/Description'}
+        placeId: {$ref: '#/components/schemas/PlaceId'}
+        startsAt: {$ref: '#/components/schemas/UtcInstant'}
+        endsAt: {$ref: '#/components/schemas/NullableInstant'}
+        meetingPoint: {$ref: '#/components/schemas/MeetingPoint'}
+        maxParticipants: {$ref: '#/components/schemas/Capacity'}
+        level: {$ref: '#/components/schemas/Level'}
+        topic: {$ref: '#/components/schemas/Topic'}
+      additionalProperties: false
+      oneOf:
+        - properties:
+            kind: {const: sport}
+            category: {not: {const: Bibliotheken}}
+          not: {required: [topic]}
+        - properties:
+            kind: {const: study}
+            category: {const: Bibliotheken}
+          required: [topic]
+          not: {required: [level]}
+    MeetupSummaryFields:
+      type: object
+      required: [id, kind, category, title, place, startsAt, endsAt, maxParticipants, availablePlaces]
+      properties:
+        id: {$ref: '#/components/schemas/Uuid'}
+        kind: {$ref: '#/components/schemas/Kind'}
+        category: {$ref: '#/components/schemas/Category'}
+        title: {$ref: '#/components/schemas/Title'}
+        place: {$ref: '#/components/schemas/PlaceSummary'}
+        startsAt: {$ref: '#/components/schemas/UtcInstant'}
+        endsAt: {$ref: '#/components/schemas/NullableInstant'}
+        maxParticipants: {$ref: '#/components/schemas/Capacity'}
+        availablePlaces: {type: integer, minimum: 0, maximum: 49}
+    MeetupSummary:
+      $ref: '#/components/schemas/MeetupSummaryFields'
+      unevaluatedProperties: false
+    MeetupDetail:
+      $ref: '#/components/schemas/MeetupSummaryFields'
+      required: [description, meetingPoint, host, level, topic]
+      properties:
+        description:
+          anyOf:
+            - {$ref: '#/components/schemas/Description'}
+            - {type: 'null'}
+        meetingPoint: {$ref: '#/components/schemas/MeetingPoint'}
+        host:
+          type: object
+          required: [displayName]
+          properties:
+            displayName: {$ref: '#/components/schemas/DisplayName'}
+          additionalProperties: false
+        level:
+          anyOf:
+            - {$ref: '#/components/schemas/Level'}
+            - {type: 'null'}
+        topic:
+          anyOf:
+            - {$ref: '#/components/schemas/Topic'}
+            - {type: 'null'}
+      oneOf:
+        - properties:
+            kind: {const: sport}
+            category: {not: {const: Bibliotheken}}
+            level: {$ref: '#/components/schemas/Level'}
+            topic: {type: 'null'}
+        - properties:
+            kind: {const: study}
+            category: {const: Bibliotheken}
+            level: {type: 'null'}
+            topic: {$ref: '#/components/schemas/Topic'}
+      unevaluatedProperties: false
+    MeetupList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/MeetupSummary'}
+        nextCursor:
+          anyOf:
+            - {$ref: '#/components/schemas/CursorValue'}
+            - {type: 'null'}
+      additionalProperties: false
+    OwnParticipation:
+      type: object
+      required: [meetupId, status, joinedAt]
+      properties:
+        meetupId: {$ref: '#/components/schemas/Uuid'}
+        status: {type: string, enum: [host, confirmed, none]}
+        joinedAt: {$ref: '#/components/schemas/NullableInstant'}
+      if:
+        properties:
+          status: {const: none}
+      then:
+        properties:
+          joinedAt: {type: 'null'}
+      else:
+        properties:
+          joinedAt: {$ref: '#/components/schemas/UtcInstant'}
+      additionalProperties: false
+    FieldError:
+      type: object
+      required: [location, field, code, message]
+      properties:
+        location: {enum: [body, query, path]}
+        field:
+          type: string
+          description: JSON Pointer relativ zur angegebenen Eingabequelle.
+          pattern: '^(/([^~/]|~[01])*)*$'
+        code:
+          enum: [REQUIRED, UNKNOWN_FIELD, INVALID_FORMAT, OUT_OF_RANGE, EMAIL_DOMAIN_NOT_ALLOWED, BIRTH_DATE_IN_FUTURE, MINIMUM_AGE_NOT_MET, PASSWORD_LENGTH_INVALID, PLACE_NOT_FOUND, CATEGORY_MISMATCH, START_NOT_IN_FUTURE, END_NOT_AFTER_START, DATE_FILTER_CONFLICT, INVALID_CURSOR]
+        message: {type: string}
+      additionalProperties: false
+    Problem:
+      type: object
+      required: [type, title, status, code, requestId]
+      properties:
+        type: {type: string, format: uri, pattern: '^urn:stadtconnect:problem:[a-z0-9-]+$'}
+        title: {type: string}
+        status: {type: integer, minimum: 400, maximum: 599}
+        code: {type: string, pattern: '^[A-Z][A-Z0-9_]*$'}
+        requestId: {$ref: '#/components/schemas/Uuid'}
+        detail: {type: string}
+        instance: {type: string, format: uri}
+        errors:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/FieldError'}
+      additionalProperties: false
+  responses:
+    BadRequestHead:
+      description: Ungültige Anfrage
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+    BadRequest:
+      description: Ungültige Anfrage
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 400
+              code:
+                enum:
+                  - MALFORMED_REQUEST
+                  - VALIDATION_FAILED
+    InvalidCredentials:
+      description: Ungültige Zugangsdaten
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        WWW-Authenticate:
+          $ref: '#/components/headers/CredentialsChallenge'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 401
+              code:
+                enum:
+                  - AUTH_INVALID_CREDENTIALS
+    SessionNotRestorable:
+      description: Sitzung kann nicht wiederhergestellt werden
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        WWW-Authenticate:
+          $ref: '#/components/headers/RestoreChallenge'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 401
+              code:
+                enum:
+                  - SESSION_NOT_RESTORABLE
+    BearerUnauthorizedHead:
+      description: Bearer fehlt oder ist ungültig
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        WWW-Authenticate:
+          $ref: '#/components/headers/BearerChallenge'
+    BearerUnauthorized:
+      description: Bearer fehlt oder ist ungültig
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        WWW-Authenticate:
+          $ref: '#/components/headers/BearerChallenge'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 401
+              code:
+                enum:
+                  - AUTH_REQUIRED
+                  - AUTH_INVALID_TOKEN
+    CsrfRejected:
+      description: Browseranfrage abgelehnt
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 403
+              code:
+                enum:
+                  - CSRF_REJECTED
+    HostWithdrawal:
+      description: Host-Teilnahme kann nicht zurückgezogen werden
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 403
+              code:
+                enum:
+                  - HOST_WITHDRAWAL_FORBIDDEN
+    MeetupNotFoundHead:
+      description: Treffen unbekannt
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+    MeetupNotFound:
+      description: Treffen unbekannt
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 404
+              code:
+                enum:
+                  - MEETUP_NOT_FOUND
+    EmailConflict:
+      description: Adresse bereits registriert
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 409
+              code:
+                enum:
+                  - EMAIL_ALREADY_REGISTERED
+    SessionLimit:
+      description: Sitzungsgrenze erreicht
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 409
+              code:
+                enum:
+                  - SESSION_LIMIT_REACHED
+    JoinConflict:
+      description: Beitritt im aktuellen Zustand nicht möglich
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 409
+              code:
+                enum:
+                  - MEETUP_STARTED
+                  - ALREADY_JOINED
+                  - MEETUP_FULL
+    MeetupStarted:
+      description: Treffen bereits begonnen
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 409
+              code:
+                enum:
+                  - MEETUP_STARTED
+    PayloadTooLarge:
+      description: Anfragekörper zu groß
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 413
+              code:
+                enum:
+                  - PAYLOAD_TOO_LARGE
+    UnsupportedMediaType:
+      description: JSON als Anfrageformat erforderlich
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 415
+              code:
+                enum:
+                  - UNSUPPORTED_MEDIA_TYPE
+    RateLimitedHead:
+      description: Anfragelimit erreicht
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+    RateLimited:
+      description: Anfragelimit erreicht
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 429
+              code:
+                enum:
+                  - RATE_LIMITED
+    RestoreRateLimited:
+      description: Anfrage- oder Bearer-Limit erreicht
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 429
+              code:
+                enum:
+                  - RATE_LIMITED
+                  - ACCESS_TOKEN_LIMIT_REACHED
+    InternalErrorHead:
+      description: Interner Fehler
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+    InternalError:
+      description: Interner Fehler
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 500
+              code:
+                enum:
+                  - INTERNAL_ERROR
+    ServiceUnavailableHead:
+      description: Vorübergehend nicht verfügbar
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+    ServiceUnavailable:
+      description: Vorübergehend nicht verfügbar
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status:
+                const: 503
+              code:
+                enum:
+                  - SERVICE_UNAVAILABLE

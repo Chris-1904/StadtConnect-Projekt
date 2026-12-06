@@ -1,10 +1,10 @@
 # 6. Laufzeitsicht
 
-Die fachlichen Sequenzen ab Abschnitt 6.1 beschreiben geplante Abläufe. Die vorgeschlagenen API-Pfade werden mit der Umsetzung in OpenAPI konkretisiert.
+Die fachlichen Sequenzen ab Abschnitt 6.1 beschreiben die angestrebten Abläufe einschließlich der späteren UI-Anbindung. Die Registrierungs-API ist seit S1.2 verfügbar. Die S1-Operationen stehen im getrennten [Vertragsentwurf](s1/api.md).
 
 ## Backend-Start und Betriebsprüfungen
 
-Der Server liest die Umgebung, baut einen SQLx-Pool auf, wendet Migrationen mit SQLx-Sperre an und ergänzt fehlende Seed-Orte in einem atomaren Insert. Der HTTP-Listener startet nach erfolgreicher Initialisierung. Im Betrieb prüft `/health` allein den Listener. `/ready` fragt die Datenbank ab und meldet bei Fehler oder Zeitüberschreitung `503`. Axum korreliert Antworten und strukturierte Logs über serverseitig erzeugte Request-IDs. [Implementierte Laufzeit](../current/README.md#initialisierung-und-laufzeit)
+Compose startet nach dem DB-Healthcheck das Provisioning und den SQLx-Migrationsdienst. Das Backend prüft vor Öffnen des HTTP-Listeners mit der eingeschränkten App-Rolle das Schema, seine Rechte und den Katalog. Im Betrieb prüft `/health` den Listener. `/ready` meldet bei Fehler oder Zeitüberschreitung `503`. Axum korreliert Antworten und strukturierte Logs über serverseitig erzeugte Request-IDs. [Implementierte Laufzeit](../current/README.md#initialisierung-und-laufzeit)
 
 ## 6.1 Registrierung und Anmeldung (FR-18, FR-19; S1)
 
@@ -28,10 +28,15 @@ sequenceDiagram
     A->>C: Zugangsdaten prüfen
     C->>D: Konto laden, Session speichern
     C-->>A: Befristeter Bearer-Token
-    A-->>F: Token
+    A-->>F: Bearer im JSON und HttpOnly-Cookie
+    U->>F: Seite neu laden
+    F->>A: POST /api/auth/session/restore mit Cookie und CSRF-Prüfung
+    A->>C: Aktive Sitzung prüfen
+    C->>D: Bearer-Digest zur bestehenden Sitzung speichern
+    A-->>F: Neuer Bearer im JSON
 ```
 
-Passwörter werden mit Argon2id gehasht (Vorschlag), Tokens zufällig erzeugt und serverseitig nur als Hash gespeichert. Logout widerruft die Session. Ungültige Zugangsdaten ergeben 401; doppelte E-Mail 409. E-Mail und Geburtsdatum bleiben privat. Bestätigung der Hochschul-E-Mail folgt erst S5.
+Passwörter werden mit Argon2id gehasht. Sitzungen sind auf 24 Stunden und fünf aktive Sitzungen je Benutzer begrenzt. Logout widerruft die aktuelle Sitzung. Der Anwendungsfall prüft auch nach Replikatwechsel denselben Sitzungszustand. Ungültige Zugangsdaten ergeben 401. Seit S1.2 liefert die Registrierungs-API bei einer normalisierten Dublette 409. Bis zur E-Mail-Bestätigung in S5 gilt geschlossener Test- und Entwicklungsbetrieb. [Sitzungsablauf und Sicherheitsgrenzen](s1/security.md#sitzung-bearer-und-reload)
 
 ## 6.2 Treffen finden und anlegen (FR-01–03, FR-07, FR-14; S1)
 
@@ -54,7 +59,7 @@ sequenceDiagram
     A->>C: Identität und Eingaben übergeben
     C->>D: Ort aus Katalog prüfen
     C->>C: Zeit, Art und Kapazität validieren
-    C->>D: Treffen speichern
+    C->>D: Treffen und Host-Teilnahme atomar speichern
     A-->>F: 201 oder Fehler
 ```
 
@@ -90,7 +95,7 @@ sequenceDiagram
     A-->>F: 204
 ```
 
-Ein eindeutiger Datenbank-Constraint auf Treffen und Nutzer verhindert doppelte Teilnahme. Kapazitätsprüfung und Einfügen erfolgen atomar, auch bei mehreren Backend-Instanzen. Wartelisten sind erst S3 verfügbar; Nachrücken erfolgt in derselben Transaktion nach definierter Reihenfolge (FIFO vorgeschlagen).
+Ein eindeutiger Datenbank-Constraint auf Treffen und Nutzer verhindert doppelte Teilnahme. Kapazitätsprüfung und Einfügen erfolgen atomar. Beitritt und Rückzug prüfen die Startzeit nach Erwerb der Treffenssperre. Der Host behält seinen Platz. Die Warteliste folgt in S3. Nachrücken erfolgt in derselben Transaktion nach definierter Reihenfolge (FIFO vorgeschlagen). [Transaktionsentwurf](s1/persistence.md#transaktionen-und-zeit)
 
 ## 6.4 Weitere Laufzeitszenarien
 
@@ -98,7 +103,7 @@ Ein eindeutiger Datenbank-Constraint auf Treffen und Nutzer verhindert doppelte 
 |---|---|---|
 | Orte entdecken | Frontend fragt Backend nach Orten/Details und Kartenkacheln; Backend liest Katalog bzw. Kachel-Adapter; unbekannte Angaben bleiben unbekannt | 14–16 |
 | Treffen organisieren | REST → Meetings → Host-Berechtigung prüfen → Änderung/Absage speichern; Teilnahmeübersicht aus DB | 08–10, 13 |
-| Kalenderdatum und „Heute“ (S1) | Datumsfilter anhand der Zeitzone Europe/Berlin (Vorschlag) | 02 |
+| Kalenderdatum und „Heute“ (S1) | Datumsfilter anhand der Zeitzone Europe/Berlin, kombiniert mit der Auswahl kommender Treffen | 02 |
 | Teilen und Kalenderexport (S4) | Öffentlicher Detail-Link; Backend liefert Kalenderdatei | 11, 12 |
 | Profil / Verifikation | Accounts prüft Identität, speichert Sichtbarkeit, erzeugt optional befristeten Bestätigungslink; Mail-Adapter versendet; öffentliche DTOs schließen E-Mail und Geburtsdatum aus | 20, 21 |
 | Treffen melden | Angemeldete Person sendet Begründung; Reporting speichert Meldung; Moderationsprozess bleibt offen | 23 |

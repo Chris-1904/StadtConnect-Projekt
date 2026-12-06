@@ -4,6 +4,7 @@ node_modules/
 playwright-report/
 test-results/
 coverage/
+/release-artifacts/
 *.profraw
 *.profdata
 npm-debug.log*

@@ -1,6 +1,6 @@
 # Aktuelle Architektur von StadtConnect Mannheim
 
-Der beschriebene Stand umfasst die Foundation nach der Gesamtprüfung in Phase 0.7. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
+Der beschriebene Stand umfasst den S1-Fullstack für Produktversion 0.2.0. Der REST-Vertrag hat die eigenständige Version 0.6.0. Der [Soll-Ist-Abgleich](target-comparison.md) ordnet die Umsetzung den arc42-Sichten und den kommenden Slices zu.
 
 ## Ebene 1 – Systembausteine
 
@@ -9,32 +9,36 @@ flowchart LR
     Browser -->|statische Dateien| Frontend[Nginx / Frontend]
     Client[HTTP-Client] -->|REST unter /api/| Frontend
     Frontend -->|HTTP mit unverändertem /api/-Pfad| Backend[Rust-Backend]
-    Backend -->|SQLx| DB[(PostgreSQL)]
+    Backend -->|SQLx als App| DB[(PostgreSQL)]
+    Provision[Provisioning] -->|Rollen und Ownership| DB
+    Migration[Migration und Seed] -->|SQLx als Owner| DB
     Browser -. Kacheln im Normalbetrieb .-> Carto[CARTO]
-    Browser -. manueller Demo-Abruf .-> Overpass[Overpass]
 ```
 
-Seit Phase 0.3 startet Docker Compose alle drei Systembausteine. Nginx stellt die REST API und den Browser-Prototyp unter derselben Origin bereit. Der Prototyp unter `StadtConnect/` nutzt seine lokalen Daten und Demo-Funktionen. CARTO verwendet bei Bedarf einen separat konfigurierten Browser-Schlüssel aus dem Laufzeit-Asset `/map-config.js`. Das Rust-Backend stellt den geprüften Ortskatalog für FR-14 und damit die Auswahlgrundlage für FR-07 im ersten geplanten Vertical Slice bereit. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
+Docker Compose startet Nginx, Rust-Backend und PostgreSQL. Die einmaligen Dienste `provision` und `migrate` bereiten die Datenbank vor. Nginx stellt Oberfläche und REST-API unter derselben Origin bereit. Der Browser lädt Ortskatalog, Kontozustand, Treffen und Teilnahmeauskunft über die API. CARTO verwendet bei Bedarf einen separat konfigurierten Browser-Schlüssel aus dem Laufzeit-Asset `/map-config.js`. Das Rust-Backend stellt den Katalog für FR-14 und die Registrierungs-API für FR-18 und die Sitzungs-API für FR-19 im geschlossenen Betrieb bereit. [Anforderungen](../../requirements/functional-requirements.md) · [Slice-Plan](../../plan/slices.md) · [OpenAPI-Vertrag](openapi.yaml)
 
 ## Ebene 2 – Frontend- und Backend-Bausteine
 
 | Frontend-Baustein | Verantwortung |
 |---|---|
 | Nginx | Liefert das statische Webverzeichnis aus. Verwendet Docker-DNS für den Backend-Dienst, leitet `/api/` mitsamt Präfix weiter und beantwortet `/metrics` mit `404`. |
-| Browser-Prototyp | `index.html`, `styles.css` und `app.js` bilden Navigation, Oberfläche und lokale Demo-Abläufe. |
-| Karte und Ortsdaten | `geo.js`, `place-info.js`, `place-data.js` und `data/catalog.js` liefern Geometrie, Ortsinformationen und Katalogdaten. Leaflet, MarkerCluster und die in der Oberfläche verlinkten Quellenangaben werden lokal ausgeliefert. |
+| Oberfläche | `index.html`, `styles.css` und `app.js` bilden die bestehenden Ansichten und binden die Aktivitäten und Kontofunktionen an. `berlin-time.js` verwendet IANA-Zeitdaten des Browsers für Darstellung und explizite Zeitumstellungswahl. `date-input.js` stellt den deutschen Kalender bereit und konvertiert zwischen TT.MM.JJJJ und ISO-Kalenderdaten. |
+| API-Client | `api.js` beschränkt Fetch explizit auf HTTP(S)-Ziele derselben Origin unter `/api/`. Fetch verwendet für Firefox den Modus `cors` mit `no-referrer` und bricht bei Weiterleitungen ab. Der Client kapselt Problemantworten und den flüchtigen Bearer. Das HttpOnly-Cookie dient dem Restore. Die öffentliche Oberfläche nutzt CSP mit lokalen Skripten und freigegebenem CARTO-Bildhost. |
+| Karte und Ortsdaten | `geo.js`, `place-info.js`, `place-data.js` und `data/catalog.js` liefern Bezirksgeometrie und die Aufbereitung der über `/api/places` gelieferten Ortsinformationen. Leaflet, MarkerCluster und die in der Oberfläche verlinkten Quellenangaben werden lokal ausgeliefert. |
 | Datenpflege | Die Skripte unter `StadtConnect/scripts/` erzeugen und prüfen Katalog- und Zusatzdaten außerhalb des laufenden Compose-Stacks. |
 
 ```mermaid
 flowchart LR
     Server[server] --> HTTP[adapters::http]
-    Server --> Application[core::application / ListCatalogPlaces]
+    Server --> Application[core::application]
+    Server --> Crypto[adapters::crypto / Argon2id]
     Server --> Postgres[adapters::postgres]
-    HTTP --> In[core::ports / ListPlaces]
-    Postgres -->|implementiert| Out[core::ports / PlaceRepository]
+    HTTP --> In[core::ports / Katalog, Konten, Treffen und Teilnahme]
+    Postgres -->|implementiert| Out[core::ports / ausgehende Ports]
+    Crypto -->|implementiert| Out
     Application -. implementiert .-> In
     Application --> Out
-    In --> Domain[core::domain / Place und Katalogregel]
+    In --> Domain[core::domain / Orte, Konten und Treffen]
     Out --> Domain
     Application --> Domain
     Postgres --> Domain
@@ -43,19 +47,30 @@ flowchart LR
 
 | Baustein | Verantwortung |
 |---|---|
-| `server` | Initialisiert das JSON-Logging, liest die Umgebung, verbindet sich mit PostgreSQL, initialisiert die Datenbank und verdrahtet Adapter und Anwendungsfall. |
+| `server` | Liest die Umgebung und verdrahtet Adapter und Anwendungsfälle. Das Binary hat getrennte Modi für HTTP-Betrieb, Provisioning und Migration. |
 | `adapters::http` | Setzt den REST-Vertrag mit Axum um, bildet Fachobjekte auf JSON-Antworten ab und übersetzt Fehler in HTTP-Statuscodes. Stellt Liveness, Readiness und Metriken bereit. Die Middleware vergibt Request-IDs und erfasst HTTP-Ereignisse. |
-| `core::ports` | Definiert den eingehenden Port `ListPlaces`, den ausgehenden Leseport `PlaceRepository` und die Fehlerarten des Lesezugriffs. |
-| `core::application` | Der Anwendungsfall `ListCatalogPlaces` liest den Katalog über den Repository-Port. |
-| `core::domain` | Modelliert Ortsidentität, Lage, Kategorien und Herkunft mit `Place` und `PlaceSource`. Quellenabhängige Geometrien und Detailfelder behalten ihre JSON-Struktur. Die Regel für die Erstbefüllung verlangt 25 reale Orte mit eindeutigen IDs. |
-| `adapters::postgres` | Verwaltet SQLx-Pool, Schema und Initialimport. Der Adapter prüft das JSON-Format, wendet die fachliche Katalogregel an und persistiert den validierten Bestand. Beim Lesen übersetzt er Datenbankzeilen in das Fachmodell. |
+| `core::ports` | Verträge für Katalog, Registrierung, Zugangsdaten, Sitzungen, Bearer-Identität, Treffen, Teilnahmen, Kryptografie, Quoten und Uhr. |
+| `core::application` | `ListCatalogPlaces` liest den Katalog. `RegisterUniversityAccount` koordiniert Quoten, Fachregeln, Hashing und Kontoeinfügung. `AccountSessions` prüft die Zugangsdaten, verwaltet Sitzungen und liefert eine geprüfte Identität. `PublicMeetups`, `CreateMeetups` und `Participations` koordinieren Gastabfragen, Anlage und Teilnahme. |
+| `core::domain` | Modelliert Ortsidentität, Lage, Kategorien und Herkunft mit `Place` und `PlaceSource`. Quellenabhängige Geometrien und Detailfelder behalten ihre JSON-Struktur. Die Regel für die Erstbefüllung verlangt 25 reale Orte mit eindeutigen IDs. Konten verwenden validierte Mailbox, Anzeigename, Geburtsdatum und Passwortlänge. |
+| `adapters::postgres` | SQLx-Pool, kontrollierte Initialisierung, Katalog-Leseadapter, Konten, Sitzungs- und Bearer-Digests, transaktionale Sperren und persistente Quoten. |
+| `adapters::crypto` | Argon2id mit zufälligen Salts und gemeinsamer Begrenzung auf zwei Blocking-Jobs pro Instanz. `OpaqueTokens` erzeugt und prüft SHA-256-Digests kanonischer Base64url-Geheimnisse. |
 
-Crate-Abhängigkeiten führen von `server` zu `adapters` und `core` sowie von `adapters` zu `core`. Der Core verwendet Chrono und die JSON-Datenstrukturen von Serde JSON. Axum und SQLx liegen im Adapter-Crate. [arc42-Bausteinsicht](../target/05-building-block-view.md)
+Crate-Abhängigkeiten führen von `server` zu `adapters` und `core` sowie von `adapters` zu `core`. Der Core verwendet Chrono und Chrono-TZ für Europe/Berlin sowie Serde JSON für Ortsdaten. Axum und SQLx liegen im Adapter-Crate. [arc42-Bausteinsicht](../target/05-building-block-view.md)
 
 ## HTTP-Vertrag und Erreichbarkeit
 
 | Axum-Pfad | Methoden | Status laut Router und OpenAPI | Zugriff im lokalen Stack |
 |---|---|---|---|
+| `/api/auth/register` | POST | `201`, `400`, `403`, `409`, `413`, `415`, `429`, `500`, `503` | Über Nginx an Loopback, mit exakt konfigurierter Origin und Intent-Header. |
+| `/api/auth/login` | POST | `200`, `400`, `401`, `403`, `409`, `413`, `415`, `429`, `500`, `503` | Origin, Host und Intent. JSON-Zugangsdaten. |
+| `/api/auth/session/restore` | POST | `200`, `400`, `401`, `403`, `413`, `429`, `500`, `503` | Origin, Host und Intent. Profilgebundenes Restore-Cookie und leerer Body. |
+| `/api/auth/logout` | POST | `204`, `400`, `401`, `403`, `413`, `500`, `503` | Origin, Host und Intent. Bearer und leerer Body. |
+| `/api/meetups` | GET, HEAD | `200`, `400`, `429`, `500`, `503` | Gastzugriff über Nginx an Loopback. |
+| `/api/meetups` | POST | `201`, `400`, `401`, `413`, `415`, `429`, `500`, `503` | Bearer, JSON bis 8 KiB. `Location` verweist auf das öffentliche Treffendetail. |
+| `/api/meetups/{id}` | GET, HEAD | `200`, `400`, `404`, `429`, `500`, `503` | Gastzugriff über Nginx an Loopback. |
+| `/api/meetups/{id}/participants` | POST | `201`, `400`, `401`, `404`, `409`, `413`, `429`, `500`, `503` | Bearer, leerer Body. `Location` verweist auf die eigene Teilnahme. |
+| `/api/meetups/{id}/participants/me` | GET, HEAD | `200`, `400`, `401`, `404`, `500`, `503` | Bearer, privater Status des eigenen Kontos. |
+| `/api/meetups/{id}/participants/me` | DELETE | `204`, `400`, `401`, `403`, `404`, `409`, `413`, `429`, `500`, `503` | Bearer, leerer Body. Rückzug vor Beginn. |
 | `/api/places` | GET, HEAD | `200`, `500`, `503` | Über Nginx und direkt im Backend-Netz. |
 | `/health` | GET, HEAD | `200` | Direkt im Backend-Netz. |
 | `/ready` | GET, HEAD | `200`, `503` | Direkt im Backend-Netz. |
@@ -65,10 +80,41 @@ Axum übernimmt `HEAD` aus den registrierten `GET`-Routen und entfernt den Antwo
 
 ## Initialisierung und Laufzeit
 
-1. Der Composition Root liest `DATABASE_URL`, `STADTCONNECT_HOST` und `STADTCONNECT_PORT`. SQLx baut einen Pool mit bis zu fünf Verbindungen und einer Wartezeit von bis zu drei Sekunden pro Verbindungsbezug auf.
-2. SQLx führt die eingebetteten, versionierten Migrationen aus `src/backend/adapters/migrations/` unter einer PostgreSQL-Advisory-Sperre aus. Die Datenbank protokolliert Version, Prüfsumme und Ergebnis in `_sqlx_migrations`. Der Initialimport liest die beim Build eingebetteten `items` aus `StadtConnect/data/catalog.json`. Er prüft Schemaversion, Anzahl, Eindeutigkeit der IDs und `real`. Ein parametriertes SQL-Statement fügt die 25 Datensätze atomar ein. Der Primärschlüssel und `ON CONFLICT (id) DO NOTHING` schützen auch bei überlappenden Starts. Bei einem erneuten Lauf bleiben vorhandene Datensätze erhalten und fehlende IDs werden ergänzt.
-3. Der HTTP-Listener startet nach erfolgreicher Initialisierung. Fehlt die Verbindungs-URL oder scheitert die Initialisierung, beendet sich das Backend mit einem Fehler. Compose startet es bei einem Prozessfehler erneut. Im laufenden Betrieb liefert `GET /api/places` den sortierten Datenbankbestand mit `200`, bei Verbindungsverlust oder Zeitüberschreitung `503` und bei anderen Lesefehlern `500`. `HEAD /api/places` liefert denselben Status ohne Antwortkörper.
-4. `GET /health` liefert `200` mit `{"status":"ok"}`, solange der HTTP-Listener antwortet. `GET /ready` führt `SELECT 1` über denselben Pool wie der Ortsendpunkt aus. Die Abfrage hat einschließlich Verbindungsbezug ein Zeitlimit von drei Sekunden. Sie liefert `200` mit `{"status":"ready"}` oder `503` mit `{"status":"not_ready"}`. `HEAD` liefert jeweils den Status ohne Antwortkörper.
+1. `provision` nutzt den Bootstrap-Datenbankbesitzer. In einer Transaktion werden Owner-, Migrations- und App-Rolle eingerichtet, öffentliche Schema- und Datenbankrechte entzogen und vorhandene Foundation-Objekte übertragen. Das Provisioning und der Migrationsdienst koordinieren sich über dieselbe datenbankweite Advisory-Sperre.
+2. `migrate` verbindet sich mit `stadtconnect_migrator` und setzt `SET ROLE stadtconnect_owner`. SQLx prüft Historie und Checksummen und führt neue Migrationen aus. Danach werden die expliziten Objekt-Grants und der Katalogimport gemeinsam committed. Der Seed nutzt die 25 realen Einträge aus `StadtConnect/data/catalog.json` und ergänzt fehlende IDs atomar. Vorhandene Ortswerte und die erste Historienzeile bleiben erhalten.
+3. Der Backend-Dienst verbindet sich als `stadtconnect_app` und öffnet den Listener, sobald der Readiness-Check erfolgreich ist. Der SQLx-Pool verwendet `READ COMMITTED`, bis zu fünf Verbindungen, drei Sekunden Gesamtzeit für die Probe, zwei Sekunden Statement- und eine Sekunde Lock-Timeout. Readiness prüft Rechte, Rollenattribute, Konto-Constraint, Sitzungs- und Treffensobjekte, die Spaltenrechte für Gastabfragen und geschützte Anlage sowie die 25 Katalogzeilen. Liveness prüft den HTTP-Listener. Bei einem DB-Ausfall antworten `/ready`, der Ortskatalog, die Gastansichten und Auth-Operationen mit `503`, sofern sie die Datenbank benötigen.
+
+## Registrierung im geschlossenen Betrieb
+
+Axum prüft Origin, Intent und vorhandene Fetch Metadata. Eine gültige interne Proxy-Kennung erlaubt genau die von Nginx gesetzte Client-IP. Direkte Aufrufe verwenden die TCP-Gegenstelle. PostgreSQL reserviert globales und Clientbudget. Der HTTP-Adapter liest dann höchstens 8 KiB JSON. Der Core normalisiert die Mailbox, prüft die Adressquote, validiert die Felder und verwendet ein injiziertes UTC-Zeitsignal für das Berliner Kalenderdatum. Argon2id berechnet den PHC-Hash auf dem Blocking-Pool. Der PostgreSQL-Adapter schreibt anschließend die Kontozeile. Die Antwort entsteht nach dem erfolgreichen INSERT und enthält UUID, Anzeigename und Erstellungszeit.
+
+Die Registrierung setzt `Cache-Control: no-store` und antwortet bei fachlichen oder technischen Fehlern mit `application/problem+json`. Das Quotenfenster und der Unique-Constraint sind über Replikate hinweg wirksam. Die Quoten speichern HMAC-Digests und werden in begrenzten Batches bereinigt. SQLx protokolliert keine Statements. PostgreSQL verwendet knappe Fehlermeldungen mit deaktivierter Parameterprotokollierung. [Sicherheitskonzept und verbleibende Risiken](../target/s1/security.md)
+
+## Anmeldung und Sitzungen im geschlossenen Betrieb
+
+Login übernimmt die Mailbox- und Passwortvalidierung aus der Registrierung. Die Krypto-Adapterprüfung lässt ausschließlich das begrenzte S1.2-Kostenprofil zu. Der Dummy-PHC verwendet dieselben Argon2id-Kosten. Erst nach gültiger Verifikation sperrt PostgreSQL das Konto, gleicht den Hash erneut ab und legt bei weniger als fünf gültigen Sitzungen Elternzeile und Bearer gemeinsam an.
+
+Der gemeinsame Zustand lebt in PostgreSQL. Die Laufzeit der Sitzung endet 24 Stunden nach Anlage. Ein Bearer gilt für höchstens zehn Minuten und endet spätestens mit der Sitzung. Der Axum-Extractor `AuthenticatedBearer` übersetzt das Authorization-Schema in einen Aufruf des Authentifizierungsports. Der PostgreSQL-Adapter prüft Bearer und Elternsitzung. Die Treffensanlage ruft `lock_and_revalidate` für dieselbe Sitzung in ihrer SQLx-Transaktion auf. Die Kontoidentität stammt aus der Datenbank.
+
+Restore serialisiert die Token-Ausgabe über die Elternzeile. Gültige Tabs erhalten getrennte Bearer derselben Sitzung. Logout löscht diese Elternzeile mit FK-Kaskade und bleibt bei verspäteter Antwort ohne Cookie-Änderung. Auth-Antworten verwenden `Cache-Control: no-store`, `Referrer-Policy: no-referrer` und bei 401 eine zur Authentifizierungsart passende Challenge. [HTTP-Spezifikation](openapi.yaml) · [Sicherheitskonzept und S1.7-Browserzustand](../target/s1/security.md#sitzung-bearer-und-reload)
+
+## Gastansichten für Treffen
+
+`PublicMeetups` prüft die Filter und ermittelt Kalenderfenster mit einer injizierbaren Uhr in Europe/Berlin. Die Liste kombiniert Typ, Kategorie, Katalogbezirk und Datum mit `startsAt > jetzt`. `today=true` bestimmt das Berliner Datum und akzeptiert ein zusätzliches identisches `date`. Die PostgreSQL-Abfrage liest die nach Start und UUID sortierte Seite und zählt bestätigte Teilnehmer im selben Statement-Snapshot. Der opake Cursor enthält den letzten ausgegebenen Sortierschlüssel. Begonnene Treffen bleiben über ihre ID lesbar.
+
+Axum gibt den öffentlichen Ortsauszug und ausschließlich den Anzeigenamen des Hosts aus. Der Nginx-Pfad übermittelt die vertrauenswürdige Quelladresse für die PostgreSQL-Quoten von 120 Leseanfragen je Quelle und 600 insgesamt pro UTC-Minute. GET und HEAD verwenden dieselbe Quote und liefern `Cache-Control: no-store`. [HTTP-Spezifikation](openapi.yaml)
+
+## Geschützte Treffensanlage
+
+`CreateMeetups` prüft Pflichtfelder, Kapazität, Sport- und Lernfelder sowie eindeutige UTC-Zeitpunkte. PostgreSQL sperrt und revalidiert Elternsitzung und Bearer, liest den realen Katalogort und prüft Kategorie und Start anhand frischer Datenbankzeit. Das Backend übernimmt die Host-ID aus der revalidierten Identität und speichert Treffen und bestätigte Host-Teilnahme in einem Commit. Die Gastprojektion dient zugleich als Antwort auf die Anlage und enthält vom Host ausschließlich den Anzeigenamen.
+
+Die vorhandene PostgreSQL-Quotenlogik zählt bis zu 60 Schreibanfragen pro authentifiziertem Konto und UTC-Minute. Nginx reicht den Request für die 8-KiB-Prüfung an Axum weiter. [HTTP-Spezifikation](openapi.yaml)
+
+## Eigene Teilnahme und Kapazität
+
+Der Bearer bestimmt die Identität für alle Teilnahmeoperationen. GET und HEAD liefern den eigenen Status `host`, `confirmed` oder `none`. Die öffentliche Sicht zählt alle bestätigten Plätze einschließlich des Hosts. Sie gibt weiterhin weder Teilnahmedaten noch IDs der Teilnehmenden aus.
+
+Für Beitritt und Rückzug sperrt PostgreSQL unter READ COMMITTED zuerst die Elternsitzung und anschließend die Treffenszeile. Ein eigenes Statement liest danach DB-Zeit, Start, Kapazität und aktuellen Teilnahmebestand. Die Transaktion prüft Bearer und Sitzung auch nach der Wartezeit am Treffen. Der Core prüft die Startfrist, den Vorrang eines Doppelbeitritts vor Vollbelegung und den Schutz des Host-Platzes. Ein wiederholter Rückzug vor Start liefert 204. Die Antwort entsteht nach dem Commit. Die Schreibquote von 60 Anfragen pro Konto und UTC-Minute gilt gemeinsam mit der Treffensanlage. [HTTP-Spezifikation](openapi.yaml)
 
 ## HTTP-Logging und Metriken
 
@@ -90,7 +136,7 @@ Messreihen entstehen bei der ersten Beobachtung. IDs und andere Werte aus Anfrag
 
 Nginx protokolliert Antworten der Klasse `5xx` unter `/api/` als JSON auf stdout. Die Ereignisse enthalten Zeitstempel, `event=proxy_failure`, Dienstname `backend`, finalen HTTP-Status, Upstream-Status sowie Anfrage-, Verbindungs-, Header- und Antwortlaufzeiten in Sekunden. Die Upstream-Felder enthalten bei Wiederholungen eine Liste. Eine fehlende Upstream-Headerzeit erscheint als `-`. Ein weitergereichtes Backend-`503` mit Headerzeit lässt sich so vom Proxy-`502`/`504` ohne Upstream-Header unterscheiden.
 
-Anfragepfad, Query, Client-IP, Host, Header, Nutzdaten und Upstream-Adresse bleiben außerhalb des Logformats. Nginx verwirft weiterhin die rohen requestbezogenen Fehlerlogs des virtuellen Servers. Globale Start- und Konfigurationsmeldungen bleiben sichtbar. Die Axum-Request-ID und Axum-Metriken erfassen nur Anfragen, die das Backend verarbeitet. Der isolierte Stack-Test `make compose-e2e-tests` prüft einen DB-Ausfall mit Wiederherstellung und einen gestoppten Backend-Dienst mit synthetischen Anfragewerten. [NGINX-Protokollformate und Filter](https://nginx.org/en/docs/http/ngx_http_log_module.html)
+Anfragepfad, Query, Client-IP, Host, Header, Nutzdaten und Upstream-Adresse bleiben außerhalb des Logformats. Nginx verwirft weiterhin die rohen requestbezogenen Fehlerlogs des virtuellen Servers. Globale Start- und Konfigurationsmeldungen bleiben sichtbar. Die Axum-Request-ID und Axum-Metriken erfassen nur Anfragen, die das Backend verarbeitet. Der isolierte Stack-Test `make compose-e2e-tests` prüft einen DB-Ausfall mit Wiederherstellung, einen gestoppten Backend-Dienst und die Registrierung über Nginx und zwei Backend-Prozesse. [NGINX-Protokollformate und Filter](https://nginx.org/en/docs/http/ngx_http_log_module.html)
 
 ## Datenbankschema
 
@@ -109,6 +155,12 @@ Anfragepfad, Query, Client-IP, Host, Header, Nutzdaten und Upstream-Adresse blei
 
 Der Import übernimmt die Ortsdaten feldgetreu. Fehlende optionale Felder bleiben ausgelassen. Leere Texte, Zusatzquellen und der Status unbekannter Öffnungszeiten bleiben erhalten. Grenzen, Kartenmetadaten und Bezugsangaben auf Katalogebene bleiben in der Katalogdatei.
 
+Die Migrationen `0002_create_users.sql` und `0003_create_rate_limit_buckets.sql` ergänzen `users` und `rate_limit_buckets`. `users` speichert UUID, Anzeigename, eindeutige normalisierte ASCII-Mailbox mit C-Kollation, Geburtsdatum, PHC-Hash und UTC-Erstellungszeitpunkt. Die Quotenzeilen haben einen zusammengesetzten Primärschlüssel aus Scope, 32-Byte-HMAC und Fensterbeginn sowie einen Index auf `expires_at`. [Rollen und tatsächlich gewährte Rechte](../target/s1/persistence.md#s12-umgesetzte-rechte)
+
+Migration `0004_create_sessions.sql` legt `sessions` und `session_access_tokens` an. UUID bzw. 32-Byte-Digest dienen als Primärschlüssel. Ein eindeutiger Restore-Digest, Konto- und Session-FKs mit Kaskade, endliche Zeitpunkte, feste Laufzeit-Constraints und Ablaufindizes sichern die Schlüsselfelder. `0005_extend_auth_rate_limit_scopes.sql` ergänzt je drei Login- und Restore-Scopes. Ein minütlicher Worker löscht bis zu 100 abgelaufene Sitzungen mit Kaskade sowie bis zu 500 abgelaufene Bearer separat. Restore räumt zuvor abgelaufene Bearer derselben Sitzung auf und hält die Obergrenze von 32 ein. [Schema und Rechte](../target/s1/persistence.md#s13-umgesetzte-rechte)
+
+`0006_create_meetups_and_participations.sql` legt `meetups` und `participations` an. Fremdschlüssel binden Katalogort, Host und Teilnahme an gültige Zeilen. Der aufgeschobene Host-FK erzwingt die Host-Teilnahme beim Commit. CHECKs sichern Zeitfolge, Kapazitätsgrenzen und die artabhängigen Felder. `0007_extend_guest_rate_limit_scopes.sql` ergänzt die beiden Gastquoten. `0008_extend_meetup_write_rate_limit_scope.sql` ergänzt den kontobezogenen Schreibscope. [S1.6-Rechte](../target/s1/persistence.md#s16-umgesetzte-rechte)
+
 ## Lokale Verteilung
 
 ```mermaid
@@ -116,15 +168,19 @@ flowchart LR
     Host[Browser oder curl] -->|127.0.0.1:8000| F[frontend / Nginx :8080]
     F -->|proxy / HTTP :8080| B[backend / Axum :8080]
     B -->|data / TCP :5432| P[(postgres / PostgreSQL 17)]
+    Provision[provision] -->|Bootstrap| P
+    Migrate[migrate] -->|SET ROLE owner| P
     P --- V[(postgres-data)]
 ```
 
-`proxy` verbindet Nginx und Axum. Das interne Netzwerk `data` verbindet Axum und PostgreSQL. Die Standardkonfiguration veröffentlicht den Frontend-Port auf der Loopback-Adresse. Der Backend-Port ist für Compose-Dienste erreichbar und besitzt keine Host-Portfreigabe. Interne Clients rufen `http://backend:8080/metrics` direkt auf. PostgreSQL behält das Volume `postgres-data` an `/var/lib/postgresql/data`. Das Test-Overlay nutzt zusätzlich `test-access`, damit die Integrationstests PostgreSQL über einen separaten Loopback-Port erreichen.
+`proxy` verbindet Nginx und Axum. Das interne Netzwerk `data` verbindet Axum und PostgreSQL. Die Standardkonfiguration veröffentlicht den Frontend-Port auf der Loopback-Adresse. Der Backend-Port ist für Compose-Dienste erreichbar und besitzt keine Host-Portfreigabe. Interne Clients rufen `http://backend:8080/metrics` direkt auf. PostgreSQL behält das Volume `postgres-data` an `/var/lib/postgresql/data`. Im isolierten Test-Stack erreichen die Prüfungen PostgreSQL und die zwei Backend-Replikate über getrennte Loopback-Ports.
 
 | Dienst | Docker-Healthcheck | Startbedingung |
 |---|---|---|
 | `postgres` | Authentifizierte TCP-Abfrage `SELECT 1` in der konfigurierten Datenbank | – |
-| `backend` | `GET /ready` im Container | PostgreSQL ist `healthy` |
+| `provision` | Prozess-Exitcode | PostgreSQL ist `healthy` |
+| `migrate` | Prozess-Exitcode | Provisioning erfolgreich abgeschlossen |
+| `backend` | `GET /ready` im Container | Migration erfolgreich abgeschlossen |
 | `frontend` | `GET /index.html` im Container | Backend ist `healthy` |
 
 Die Startbedingungen gelten beim Start durch Compose. Bei einem späteren Datenbankausfall bleibt Nginx verfügbar, und der Backend-Healthcheck schlägt bis zur Wiederherstellung fehl. Nginx und Axum laufen unprivilegiert mit schreibgeschütztem Root-Dateisystem. Nginx verwendet `/tmp` als flüchtigen Speicher. Docker leitet Stoppsignale über seinen Init-Prozess an Axum weiter. Der PostgreSQL-Entrypoint richtet bei Bedarf die Dateirechte ein und startet den Datenbankserver als Benutzer `postgres`. [Lokaler Betrieb](../../README.md#vollständigen-stack-lokal-starten) · [arc42-Verteilungssicht](../target/07-deployment-view.md)
@@ -133,6 +189,12 @@ Die Startbedingungen gelten beim Start durch Compose. Bei einem späteren Datenb
 
 Seit Phase 0.4 definiert `.devcontainer/` die gemeinsame Toolchain auf Debian 13 für AMD64 und ARM64. Der Workspace läuft als `vscode`. Er greift über einen Unix-Socket mit Gruppenberechtigung auf seinen eigenen privilegierten Docker-Dienst zu. Beide Container teilen den Netzwerk-Namespace, damit Tests und Portweiterleitung die Loopback-Ports des inneren Compose-Stacks erreichen. Der Docker-Dienst speichert seinen Zustand in einem eigenen Volume. Die Entwicklungsumgebung verwendet keinen Host-Docker-Socket und kein TCP für die Docker-API. [Einrichtung und Berechtigungen](../../README.md#entwicklungsumgebung)
 
-Das Makefile ruft die bestehenden Cargo-, npm- und Compose-Befehle auf. `make integration-tests` ergänzt den PostgreSQL-Stack um das Test-Overlay für den Loopback-Zugriff. `make e2e-tests` führt die vorhandenen lokalen Playwright-Tests aus und prüft anschließend den vollständigen Stack über Nginx. Der Smoke-Test lädt den Browser-Prototyp und ruft `/api/places` separat über dieselbe Origin ab. Die Betriebsprüfung vergleicht Metriken vor und nach HTTP-Anfragen, korreliert Request-IDs mit den JSON-Logs und prüft mit synthetischen Testwerten die Vertraulichkeit von Anfrageinhalten. Sie pausiert die Testdatenbank und prüft Liveness, Readiness, Fehlerzähler und Wiederherstellung. Beide Docker-Testläufe verwenden pro Lauf ein eigenes Compose-Projekt, einen dynamischen Loopback-Port und eine PostgreSQL-Datenbank im Arbeitsspeicher. [Make-Befehle](../../README.md#make-befehle)
+Das Makefile ruft die bestehenden Cargo-, npm- und Compose-Befehle auf. `make integration-tests` ergänzt den PostgreSQL-Stack um das Test-Overlay für den Loopback-Zugriff. `make e2e-tests` führt die vorhandenen lokalen Playwright-Tests aus und prüft anschließend den vollständigen Stack über Nginx. Der Smoke-Test lädt das Frontend und ruft `/api/places` separat über dieselbe Origin ab. Die Betriebsprüfung vergleicht Metriken vor und nach HTTP-Anfragen, korreliert Request-IDs mit den JSON-Logs und prüft mit synthetischen Testwerten die Vertraulichkeit von Anfrageinhalten. Sie pausiert die Testdatenbank und prüft Liveness, Readiness, Fehlerzähler und Wiederherstellung. `make auth-e2e-tests` prüft Login, Restore und Logout über zwei Replikate sowie die reale Cookie-Verarbeitung in Chromium mit Nginx über HTTP und HTTPS. `make frontend-e2e-tests` prüft die integrierten Formulare, Gastfilter, Teilnahme aus getrennten Browserkontexten, Token-Schutz und DB-Ausfall. Die Docker-Testläufe verwenden pro Lauf ein eigenes Compose-Projekt, einen dynamischen Loopback-Port und eine PostgreSQL-Datenbank im Arbeitsspeicher. [Make-Befehle](../../README.md#make-befehle)
 
 Seit Phase 0.6 enthält der Dev-Container `cargo-llvm-cov` und die passenden LLVM-Werkzeuge der Rust-Toolchain. `make unit-tests` misst die Zeilenabdeckung mit den isolierten Bibliotheks-Unit-Tests des Core und verlangt mindestens 80 Prozent. `make test` führt auch die statischen Prüfungen aus. Der FR-Testplan und die Review-Checkliste ergänzen die Arbeitsanweisungen. Release, Deployment und Update bleiben Aufgaben späterer Phasen. [Testpläne](../../testing/README.md) · [Codex-Arbeitsanweisungen](../../AGENTS.md)
+
+## S1-Oberfläche und lokales Release
+
+Registrierung, Login, Reload, Logout, Katalog, Treffen und Teilnahmestatus nutzen die Same-Origin-API. Web Storage hält ausschließlich Komfortfilter. Die Pflichtfilter Kategorie, Bezirk, Datum und „Heute“ gelten serverseitig über alle Cursor-Seiten. Suche, „Nur freie Plätze“ und „Diese Woche“ wirken seitenübergreifend auf die bereits geladenen Einträge. Die Oberfläche zeigt die Grenze an, solange weitere Seiten verfügbar sind.
+
+Die Produktversion steht im Footer und ist mit `stadtconnect-server --version` im Backend-Image abrufbar. Die lokale Release-Automatisierung verbindet Docker-Image-IDs, Git-Basis, Quell-Hash und Tests im Manifest. [Lokales Release-Paket](../../README.md#lokales-release-paket)

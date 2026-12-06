@@ -1,6 +1,6 @@
 //! Eingehender HTTP-Adapter mit Axum.
 
-use std::{future::Future, io, sync::Arc};
+use std::{future::Future, io, net::SocketAddr, sync::Arc};
 
 use axum::{
     Json, Router,
@@ -14,15 +14,30 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use stadtconnect_core::{
     domain::Place,
-    ports::{ListPlaces, PlaceReadError},
+    ports::{
+        ListPlaces, PlaceReadError,
+        accounts::RegisterAccount,
+        meetups::{CreateMeetup, GetMeetup, GuestReadLimiter, ListMeetups, MeetupWriteLimiter},
+        participations::ManageParticipation,
+        sessions::{AuthenticateBearer, ManageSessions},
+    },
 };
 use tokio::net::TcpListener;
 
+mod meetups;
 mod observability;
+mod registration;
+mod sessions;
 pub use observability::REQUEST_LOG_TARGET;
+pub use registration::RegistrationHttpConfig;
+pub use sessions::{AuthenticatedBearer, BearerState, CookieProfile};
 
 pub async fn serve(listener: TcpListener, app: Router) -> io::Result<()> {
-    axum::serve(listener, app).await
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
 }
 
 pub fn router<L, P, F>(use_case: L, database_is_ready: P) -> Router
@@ -31,15 +46,92 @@ where
     P: Fn() -> F + Clone + Send + Sync + 'static,
     F: Future<Output = bool> + Send,
 {
-    let app = Router::new()
+    observability::instrument(routes(use_case, database_is_ready))
+}
+
+pub fn router_with_registration<L, P, F, R>(
+    places: L,
+    database_is_ready: P,
+    registration: R,
+    config: RegistrationHttpConfig,
+) -> Router
+where
+    L: ListPlaces + 'static,
+    P: Fn() -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = bool> + Send,
+    R: RegisterAccount + 'static,
+{
+    observability::instrument(
+        routes(places, database_is_ready).merge(registration::routes(registration, config)),
+    )
+}
+
+pub fn routes_with_auth<L, P, F, R, A>(
+    places: L,
+    database_is_ready: P,
+    registration: R,
+    sessions: Arc<A>,
+    config: RegistrationHttpConfig,
+    cookies: CookieProfile,
+    host: String,
+) -> Router
+where
+    L: ListPlaces + 'static,
+    P: Fn() -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = bool> + Send,
+    R: RegisterAccount + 'static,
+    A: ManageSessions + 'static,
+{
+    routes(places, database_is_ready)
+        .merge(registration::routes(registration, config.clone()))
+        .merge(sessions::routes(sessions, config, cookies, host))
+}
+
+pub fn with_meetup_creation(
+    app: Router,
+    create: impl CreateMeetup + 'static,
+    auth: Arc<impl AuthenticateBearer + 'static>,
+    limiter: impl MeetupWriteLimiter + 'static,
+) -> Router {
+    app.merge(meetups::creation::routes(create, auth, limiter))
+}
+
+pub fn with_participations(
+    app: Router,
+    participation: impl ManageParticipation + 'static,
+    auth: Arc<impl AuthenticateBearer + 'static>,
+    limiter: impl MeetupWriteLimiter + 'static,
+) -> Router {
+    app.merge(meetups::participations::routes(
+        participation,
+        auth,
+        limiter,
+    ))
+}
+
+pub fn with_public_meetups(
+    app: Router,
+    use_case: impl ListMeetups + GetMeetup + 'static,
+    limiter: impl GuestReadLimiter + 'static,
+    config: RegistrationHttpConfig,
+) -> Router {
+    observability::instrument(app.merge(meetups::routes(use_case, limiter, config)))
+}
+
+fn routes<L, P, F>(use_case: L, database_is_ready: P) -> Router
+where
+    L: ListPlaces + 'static,
+    P: Fn() -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = bool> + Send,
+{
+    Router::new()
         .route("/health", get(health))
         .route(
             "/ready",
             get(move || async move { readiness(database_is_ready().await) }),
         )
         .route("/api/places", get(places::<L>))
-        .with_state(Arc::new(use_case));
-    observability::instrument(app)
+        .with_state(Arc::new(use_case))
 }
 
 async fn health() -> Json<Value> {

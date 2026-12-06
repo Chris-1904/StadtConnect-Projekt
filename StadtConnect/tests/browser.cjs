@@ -20,9 +20,9 @@ function findSystemChromium() {
   return undefined;
 }
 
-async function launchBrowser() {
+async function launchBrowser(options = {}) {
   const executablePath = process.env.STADTCONNECT_CHROME || findSystemChromium();
-  const browser = await chromium.launch({ executablePath, headless: true });
+  const browser = await chromium.launch({ executablePath, headless: true, ...options });
   console.log(`Chromium ${browser.version()} (${executablePath || 'von Playwright verwaltet'})`);
   return browser;
 }

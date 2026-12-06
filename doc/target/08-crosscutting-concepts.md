@@ -2,11 +2,12 @@
 
 ## 8.1 Domänen- und Datenmodell
 
-Das Diagramm beschreibt das Zielmodell. Die Foundation implementiert die Tabelle `places` mit eigenen Quellfeldern und JSONB-Geometrie. [Ist-Datenbankschema](../current/README.md#datenbankschema)
+Das Diagramm beschreibt das Zielmodell über mehrere Slices. Den S1-Umfang mit Zeit-, Schlüssel- und Rollenregeln definiert der [S1-Datenbankentwurf](s1/persistence.md#schema). Die Foundation implementiert die Tabelle `places` mit eigenen Quellfeldern und JSONB-Geometrie. [Ist-Datenbankschema](../current/README.md#datenbankschema)
 
 ```mermaid
 erDiagram
   USERS ||--o{ SESSIONS : besitzt
+  SESSIONS ||--o{ SESSION_ACCESS_TOKENS : autorisiert
   USERS ||--o{ MEETUPS : "ist Host von"
   USERS ||--o{ PARTICIPATIONS : nimmt_teil
   MEETUPS ||--o{ PARTICIPATIONS : hat
@@ -21,16 +22,22 @@ erDiagram
 
   USERS {
     uuid id PK
-    text name
-    text email UK
+    text display_name
+    text email_normalized UK
     date birth_date
     text password_hash
     timestamptz email_verified_at
     jsonb profile
   }
   SESSIONS {
-    bytea token_hash PK
+    uuid id PK
     uuid user_id FK
+    bytea restore_token_hash UK
+    timestamptz expires_at
+  }
+  SESSION_ACCESS_TOKENS {
+    bytea token_hash PK
+    uuid session_id FK
     timestamptz expires_at
   }
   PLACES {
@@ -47,14 +54,17 @@ erDiagram
   MEETUPS {
     uuid id PK
     text kind
+    text category
     text title
     text place_id FK
     uuid host_id FK
     timestamptz starts_at
+    timestamptz ends_at
     text meeting_point
     int max_participants
     int min_participants
-    text level_or_topic
+    text level
+    text topic
     text status
     uuid group_id FK
   }
@@ -88,10 +98,10 @@ erDiagram
   }
 ```
 
-- `PARTICIPATIONS.status` ist `confirmed` oder `waitlisted`. Die Reihenfolge der Warteliste ergibt sich aus `joined_at`.
-- `MEETUPS.status` ist `active` oder `cancelled`. „Findet statt“ (FR-08) wird nicht gespeichert, sondern aus bestätigten Teilnahmen ≥ `min_participants` berechnet.
+- Ab S3 ist `PARTICIPATIONS.status` `confirmed` oder `waitlisted`. Die Reihenfolge der Warteliste ergibt sich aus `joined_at`.
+- Ab S3 ist `MEETUPS.status` `active` oder `cancelled`. „Findet statt“ (FR-08) wird nicht gespeichert, sondern aus bestätigten Teilnahmen ≥ `min_participants` berechnet.
 - `USERS.profile` enthält Stadtbezirk, Studiengang und Interessen samt Sichtbarkeit je Feld (FR-20).
-- Tabellen entstehen pro Slice per Migration: S1 `users`, `sessions`, `places`, `meetups`, `participations`, S5 `reports` und Bestätigungstokens, S7 `groups`, `group_members`, S8 `messages`.
+- Die Foundation enthält `places`. S1 plant `users`, `sessions`, `session_access_tokens`, `meetups`, `participations` und gemeinsame Rate-Buckets. S5 ergänzt `reports` und Bestätigungstokens. S7 ergänzt `groups` und `group_members`, S8 `messages`.
 
 ## 8.2 Authentifizierung und Autorisierung
 
@@ -102,16 +112,13 @@ erDiagram
 | Host | Token **und** `meetup.host_id == user.id` | eigenes Treffen bearbeiten, absagen |
 | Teilnehmende:r | Token **und** bestätigte Teilnahme | Nachrichten des Treffens lesen und schreiben (S8) |
 
-- **Authentifizierung** im HTTP-Adapter (axum-Extractor `AuthUser`), **Autorisierung** im Anwendungsfall, weil sie Fachdaten braucht (Host, Teilnahme).
-- Tokens: 32 Byte Zufall, Base64url, in der DB nur als SHA-256-Hash. Logout löscht die Session (ADR-006).
-- Passwörter: argon2id mit Salt (Issue #29), Mindestlänge als noch zu bestätigender Vorschlag.
-
-Der Browser hält den Bearer-Token möglichst nur im Arbeitsspeicher; erneutes Anmelden nach Reload ist ein akzeptierter Nachteil. Token-Laufzeit bleibt offen. Bestätigungstokens werden gehasht, befristet und einmalig genutzt.
+- Der HTTP-Adapter übergibt den Bearer zur Sessionprüfung über einen eingehenden Port. Die Anwendung prüft die fachliche Berechtigung und bestätigt bei Änderungen den Sitzungszustand in der Fachtransaktion.
+- Für S1 sind Argon2id, zentral widerrufbare, opaque Bearer-Tokens, Sessions von 24 Stunden und maximal fünf aktive Sessions je Konto verbindlich. Der vorgeschlagene Browserablauf hält den Bearer im Arbeitsspeicher und nutzt ausschließlich beim Restore ein getrenntes HttpOnly-Cookie. Ablauf und Widerruf werden über PostgreSQL geprüft. Die E-Mail-Bestätigung folgt mit S5. [S1-Sicherheitsentwurf](s1/security.md)
 
 ## 8.3 Datenschutz
 
 - E-Mail und Geburtsdatum stehen in keiner öffentlichen Antwort. Es gibt getrennte DTOs für das eigene und das öffentliche Profil (FR-20).
-- Öffentliche Treffendetails zeigen vom Host nur Namen und freigegebene Profilfelder.
+- Öffentliche S1-Treffendetails zeigen vom Host ausschließlich den Anzeigenamen. Freigegebene Profilfelder gemäß FR-20 folgen mit S5.
 - Datensparsamkeit: Gespeichert wird das Geburtsdatum (für die Altersprüfung nach FR-18 gefordert), aber keine Telefonnummer und kein Standort der Nutzenden.
 - Logs enthalten keine Passwörter, Tokens oder E-Mail-Adressen.
 
@@ -120,18 +127,11 @@ Der Browser hält den Bearer-Token möglichst nur im Arbeitsspeicher; erneutes A
 - Fachliche Validierung in der Domäne (Konstruktoren und Methoden liefern `Result<_, DomainError>`), syntaktische Validierung bei der DTO-Deserialisierung.
 - Für neue fachliche APIs ist eine einheitliche Abbildung im HTTP-Adapter auf `application/problem+json` (RFC 9457) mit Feldfehlern vorgesehen. Der bestehende Ortsendpunkt verwendet die in OpenAPI beschriebenen JSON-Fehler.
 
-| Fehlerart | HTTP |
-|---|---|
-| Ungültige Eingabe (z. B. unter 18, Datum vergangen) | 400 |
-| Kein oder ungültiges Token | 401 |
-| Keine Berechtigung (nicht Host, E-Mail unbestätigt) | 403 |
-| Nicht gefunden | 404 |
-| Konflikt (ausgebucht, Doppelbeitritt, E-Mail vergeben, abgesagt) | 409 |
-| Unerwarteter Fehler (Details nur im Log) | 500 |
+Die Statuscodes, stabilen Fehlercodes, Request-ID und Feldfehler sind im [S1-Fehlervertrag](s1/api.md#fehlerformat-und-stabile-codes) beschrieben.
 
 ## 8.5 Zeit und Zeitzonen
 
-Zeitpunkte werden als `timestamptz` gespeichert und in UTC über die API übertragen (ISO 8601). Das Frontend zeigt sie in Europe/Berlin an und nutzt dafür die vorhandenen relativen Angaben „Heute“ und „Morgen“ (Issue #20). Der Filter „Heute“ (FR-02) wird im Backend für den Kalendertag in Europe/Berlin berechnet (Vorschlag). Die aktuelle Zeit kommt immer über den Port `Clock`, damit Tests deterministisch sind.
+Zeitpunkte werden als `timestamptz` gespeichert und in UTC über die API übertragen. Das Frontend zeigt sie in Europe/Berlin an. Alter und „Heute“ beziehen sich auf das Berliner Kalenderdatum. `Clock` liefert die testbare Fachzeit. Bei konkurrierenden Mutationen stellt der Transaktionsport die Entscheidungszeit nach Sperrerwerb bereit. [S1-Zeitregeln](s1/README.md#zeitregeln)
 
 ## 8.6 Teststrategie
 
@@ -144,7 +144,7 @@ Zeitpunkte werden als `timestamptz` gespeichert und in UTC über die API übertr
 | Browser | Prototyp, lokale Daten und simulierte Dienste | Playwright | `make e2e-tests` |
 | End-to-End | Nutzerabläufe im Browser und Betriebsprüfungen am Stack | Playwright (wie im Prototyp) gegen `docker compose` | `make e2e-tests` |
 
-Mindestens 80 % Zeilenabdeckung der Geschäftslogik aus Core-Unit-Tests. `cargo-llvm-cov` erzeugt HTML und LLVM-JSON. PostgreSQL-, API-Vertrags-, Browser- und E2E-Prüfungen laufen getrennt von der Messung. Die FR-Matrix und die Review-Checkliste pflegen die Nachweise. [Testpläne](../../testing/README.md)
+Mindestens 80 % Zeilenabdeckung der Geschäftslogik aus Core-Unit-Tests. `cargo-llvm-cov` erzeugt HTML und LLVM-JSON. PostgreSQL-, API-Vertrags-, Browser- und E2E-Prüfungen laufen getrennt von der Messung. Die FR-Matrix und die Review-Checkliste pflegen die Nachweise. [Testpläne und Prüfstrategie](../../testing/README.md#pruefstrategie-je-aenderung)
 
 ## 8.7 Konfiguration und Logging
 

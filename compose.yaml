@@ -7,6 +7,7 @@ services:
       dockerfile: StadtConnect/Dockerfile
     environment:
       STADTCONNECT_CARTO_BROWSER_KEY: ${STADTCONNECT_CARTO_BROWSER_KEY:-}
+      STADTCONNECT_PROXY_KEY: ${STADTCONNECT_PROXY_KEY:?Proxy-Schlüssel setzen}
     ports:
       - "127.0.0.1:${STADTCONNECT_FRONTEND_PORT:-8000}:8080"
     networks: [proxy]
@@ -33,12 +34,27 @@ services:
       STADTCONNECT_PORT: "8080"
       DATABASE_URL: "postgres://postgres:5432?sslmode=disable"
       PGDATABASE: ${POSTGRES_DB:-stadtconnect}
-      PGUSER: ${POSTGRES_USER:-stadtconnect}
-      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD für die lokale Datenbank setzen}
+      PGUSER: stadtconnect_app
+      PGPASSWORD: ${STADTCONNECT_APP_PASSWORD:?App-Passwort setzen}
+      STADTCONNECT_AUTH_MODE: ${STADTCONNECT_AUTH_MODE:-closed-development}
+      STADTCONNECT_ORIGIN: "${STADTCONNECT_ORIGIN:-http://127.0.0.1:${STADTCONNECT_FRONTEND_PORT:-8000}}"
+      STADTCONNECT_UNIVERSITY_DOMAINS: ${STADTCONNECT_UNIVERSITY_DOMAINS:-stud.th-mannheim.de,stud.hs-mannheim.de}
+      STADTCONNECT_REGISTER_CLIENTS_PER_HOUR: ${STADTCONNECT_REGISTER_CLIENTS_PER_HOUR:-5}
+      STADTCONNECT_REGISTER_EMAILS_PER_HOUR: ${STADTCONNECT_REGISTER_EMAILS_PER_HOUR:-3}
+      STADTCONNECT_REGISTER_GLOBAL_PER_MINUTE: ${STADTCONNECT_REGISTER_GLOBAL_PER_MINUTE:-30}
+      STADTCONNECT_COOKIE_PROFILE: ${STADTCONNECT_COOKIE_PROFILE:-loopback-http}
+      STADTCONNECT_LOGIN_GLOBAL_PER_MINUTE: ${STADTCONNECT_LOGIN_GLOBAL_PER_MINUTE:-120}
+      STADTCONNECT_LOGIN_CLIENTS_PER_15_MINUTES: ${STADTCONNECT_LOGIN_CLIENTS_PER_15_MINUTES:-20}
+      STADTCONNECT_LOGIN_EMAILS_PER_15_MINUTES: ${STADTCONNECT_LOGIN_EMAILS_PER_15_MINUTES:-10}
+      STADTCONNECT_RESTORE_GLOBAL_PER_MINUTE: ${STADTCONNECT_RESTORE_GLOBAL_PER_MINUTE:-300}
+      STADTCONNECT_RESTORE_CLIENTS_PER_MINUTE: ${STADTCONNECT_RESTORE_CLIENTS_PER_MINUTE:-60}
+      STADTCONNECT_RESTORE_SESSIONS_PER_MINUTE: ${STADTCONNECT_RESTORE_SESSIONS_PER_MINUTE:-20}
+      STADTCONNECT_RATE_LIMIT_KEY: ${STADTCONNECT_RATE_LIMIT_KEY:?Rate-Limit-Schlüssel setzen}
+      STADTCONNECT_PROXY_KEY: ${STADTCONNECT_PROXY_KEY:?Proxy-Schlüssel setzen}
     networks: [proxy, data]
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: on-failure
     read_only: true
     cap_drop: [ALL]
@@ -50,6 +66,44 @@ services:
       retries: 3
       start_period: 20s
 
+  provision:
+    build:
+      context: .
+      dockerfile: src/backend/Dockerfile
+    command: [provision]
+    environment:
+      DATABASE_URL: "postgres://postgres:5432?sslmode=disable"
+      PGDATABASE: ${POSTGRES_DB:-stadtconnect}
+      PGUSER: ${POSTGRES_USER:-stadtconnect}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Bootstrap-Passwort setzen}
+      STADTCONNECT_MIGRATOR_PASSWORD: ${STADTCONNECT_MIGRATOR_PASSWORD:?Migrationspasswort setzen}
+      STADTCONNECT_APP_PASSWORD: ${STADTCONNECT_APP_PASSWORD:?App-Passwort setzen}
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  migrate:
+    build:
+      context: .
+      dockerfile: src/backend/Dockerfile
+    command: [migrate]
+    environment:
+      DATABASE_URL: "postgres://postgres:5432?sslmode=disable"
+      PGDATABASE: ${POSTGRES_DB:-stadtconnect}
+      PGUSER: stadtconnect_migrator
+      PGPASSWORD: ${STADTCONNECT_MIGRATOR_PASSWORD:?Migrationspasswort setzen}
+    networks: [data]
+    depends_on:
+      provision:
+        condition: service_completed_successfully
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
   postgres:
     build:
       context: .
@@ -58,6 +112,16 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-stadtconnect}
       POSTGRES_USER: ${POSTGRES_USER:-stadtconnect}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD für die lokale Datenbank setzen}
+    command:
+      - postgres
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_statement=none
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
     networks: [data]
     volumes:
       - postgres-data:/var/lib/postgresql/data

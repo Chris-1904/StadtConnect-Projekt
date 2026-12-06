@@ -7,6 +7,8 @@
 
 ## Architektur und Produktivdaten
 
+- Berücksichtige für S1 die [beschlossenen Geschäftsregeln](doc/target/s1/README.md), die [Architekturentscheidungen](doc/target/09-architecture-decisions.md) sowie die Entwürfe zu [REST](doc/target/s1/api.md), [Sicherheit](doc/target/s1/security.md) und [Persistenz](doc/target/s1/persistence.md). Ergänze den Ist-Vertrag erst für umgesetzte Operationen. Vor S5 gilt geschlossener Entwicklungs- und Testbetrieb mit synthetischen Konten.
+
 - Verwende Rust, Axum, PostgreSQL, SQLx und Ports & Adapters. Lege Geschäftslogik bevorzugt im Backend ab. Halte den Core unabhängig von HTTP-Framework und Datenbank. Axum und SQLx gehören in die Adapter. Der Server verdrahtet die Bausteine.
 - Leite Frontend-Anfragen nach abgeschlossener Migration ausschließlich über das eigene Backend. Implementierte REST-Endpunkte müssen mit der OpenAPI-Spezifikation übereinstimmen. Aktualisiere Spezifikation und passende Tests gemeinsam, wenn der Auftrag den Vertrag ändert.
 - Verwende ausschließlich die 25 realen Orte aus `StadtConnect/data/catalog.json` als initiale Produktivdaten. Halte Demo-Konten und Demo-Aktivitäten aus der Produktivdatenbank.
@@ -15,9 +17,9 @@
 
 ## Tests und Review
 
-- Teste jede Änderung. Verwende `make check` und die passenden Ziele aus [der README](README.md#make-befehle). Führe für Änderungen über mehrere Schichten die davon betroffenen Prüfungen bis zum Browser aus. Schwäche Tests nie ab, um Fehler zu verdecken. Dokumentiere Fehlschläge und ausgefallene Prüfungen.
+- Teste jede Änderung gemäß [Prüfstrategie je Änderung](testing/README.md#pruefstrategie-je-aenderung). Verwende `make check` und die passenden Ziele aus [der README](README.md#make-befehle). Führe für Änderungen über mehrere Schichten die davon betroffenen Prüfungen bis zum Browser aus. Schwäche Tests nie ab, um Fehler zu verdecken. Dokumentiere Fehlschläge und ausgefallene Prüfungen.
 - Die Backend-Geschäftslogik braucht mindestens 80 Prozent Zeilenabdeckung aus Core-Unit-Tests. `make unit-tests` führt das Coverage-Gate aus. HTML- und JSON-Berichte liegen unter `coverage/backend-unit/`. Unit-Testcode gehört für diese Messung in getrennte `tests.rs`-Dateien. Generierte Berichte und Build-Artefakte bleiben außerhalb von Git. [Messbereich und Prüfungen](testing/README.md)
-- Pflege bei funktionalen Änderungen den Bezug zu FR-IDs und zum jeweiligen Slice in der [Testmatrix](testing/requirements.md). Führe für den vollständigen lokalen Testlauf `make test` aus. Externe Live-Tests und bekannte Defekte sind separat dokumentiert.
+- Pflege bei funktionalen Änderungen den Bezug zu FR-IDs und zum jeweiligen Slice in der [Testmatrix](testing/requirements.md). Führe nach jedem abgeschlossenen Vertical Slice den vollständigen lokalen Testlauf mit `make test` aus. Externe Live-Tests und bekannte Defekte sind separat dokumentiert.
 - Verwende die [Code-Review-Checkliste](testing/review-checklist.md) für Umfang, Architektur, OpenAPI, Sicherheit, Datenschutz, Fehlerbehandlung, Migrationen, Produktivdaten, Testnachweise, Dokumentation und Git-Diff.
 
 ## Zusammenarbeit

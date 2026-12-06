@@ -1,6 +1,6 @@
 {
   "name": "stadtconnect-mannheim",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "commonjs",
   "engines": {
@@ -14,7 +14,7 @@
     "test:compose": "node tests/compose-smoke.cjs",
     "test:live": "node tests/run.cjs live",
     "test:all": "node tests/run.cjs all",
-    "browser:install": "playwright install chromium"
+    "browser:install": "playwright install chromium firefox"
   },
   "devDependencies": {
     "playwright": "1.65.2"
