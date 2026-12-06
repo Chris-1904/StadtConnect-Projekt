@@ -26,3 +26,27 @@
 
 - Führe Commits, Pushes und Merges ausschließlich nach ausdrücklichem Auftrag aus.
 - Erstelle nach jeder größeren Aufgabe einen Abschlussbericht auf Deutsch mit Änderungen, Prüfergebnissen, offenen Punkten und Abweichungen.
+
+## Efficient resource and context usage
+
+- Read only files relevant to the current task.
+- Avoid repeatedly reading unchanged documentation and source files.
+- Reuse existing implementations, test results and architectural decisions.
+- Limit terminal output to relevant results and errors.
+- Store verbose build and test logs locally and inspect only relevant sections.
+- Avoid redundant analysis, builds and test executions.
+- Run targeted tests during individual implementation tasks.
+- Run the complete test suite at the end of each Vertical Slice and when changes have broad architectural or security implications.
+- Reuse Docker build caches and existing dependencies whenever appropriate.
+- Avoid unnecessary refactoring and changes outside the assigned scope.
+- Keep progress messages concise.
+- Keep German completion reports focused on:
+  1. Implemented functionality
+  2. Changed files
+  3. Security considerations
+  4. Test results and coverage
+  5. Known issues, deviations and omitted tests
+  6. Git status
+- Save completion reports outside the repository in `/media/sf_StadtConnect-Berichte/`, using `~/Desktop/StadtConnect-Berichte/` as fallback.
+- Output only a short completion summary and the report path in the chat.
+- Never compromise security, code quality, architectural requirements or required test coverage to reduce resource consumption.
