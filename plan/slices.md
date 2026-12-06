@@ -10,7 +10,7 @@ Jeder Slice geht durch alle Schichten (DB → Rust-API → Frontend) und liefert
 | S3 | Treffen verlässlich organisieren | Mindestteilnehmerzahl, Warteliste, Bearbeiten, Absagen, „Meine Treffen“ | FR-06, 08, 09, 10, 13 | S1 |
 | S4 | Spontan teilen | Teilen-Link, Kalenderexport | FR-11, 12 | S1 |
 | S5 | Vertrauen und Profil | Hochschul-E-Mail bestätigen, Profil mit Sichtbarkeit, Melden | FR-20, 21, 23 | S1 |
-| S6 | Aktuelle Orte aus OSM | Periodischer Overpass-Import im Backend | FR-17 | S2 |
+| S6 | Aktuelle Orte aus OSM | Periodischer Overpass-Import im Backend und Ausweitung des Ortskatalogs auf ganz Mannheim | FR-17 | S2 |
 | S7 | Gruppen | Wiederkehrende Treffen einer festen Runde | FR-22 | S3 |
 | S8 | Kurznachrichten | Nachrichten an Teilnehmende eines Treffens | FR-24 | S1 |
 
@@ -18,9 +18,9 @@ Jeder Slice geht durch alle Schichten (DB → Rust-API → Frontend) und liefert
 
 Die [S1-Grundlagen](../doc/target/s1/README.md) halten die Geschäftsregeln und den getrennten REST-Entwurf fest. [S1.2–S1.8](s1.md) definieren Abhängigkeiten, Abnahmekriterien und Release-Voraussetzungen. Bis zur E-Mail-Bestätigung in S5 gilt der geschlossene Entwicklungs- und Testbetrieb mit synthetischen Konten.
 
-## Übergang zu S2
+## S2-Arbeitspakete
 
-S2 verwendet den S1-Katalog mit seinen 25 IDs und die öffentliche Treffensliste als fachliche Grundlage. Zuerst FR-15/16 und den Umgang mit fehlenden Ortsangaben abgleichen. Danach den REST-Vertrag für Ortsdetails und ortsbezogene kommende Treffen festlegen, den bestehenden Karten- und Detailfluss anbinden und die Nachweise für Desktop, Mobilansicht, Filter und leere oder unbekannte Ortsangaben ergänzen. Die öffentliche Betriebsfreigabe bleibt an S5 gebunden. [S1-Abnahme](../testing/s1-acceptance.md)
+Der [S2-Implementierungsplan](s2.md) konkretisiert FR-15 und FR-16, die API-Erweiterungen, den Kartenhintergrund und die Abnahme. S2 baut auf den 25 geprüften Orten und der öffentlichen Treffensliste aus S1 auf. S6 erweitert den Katalog auf ganz Mannheim. Die öffentliche Betriebsfreigabe bleibt an S5 gebunden. [S1-Abnahme](../testing/s1-acceptance.md)
 
 ## Reihenfolge und Begründung (mit KI erarbeitet und kritisch geprüft)
 - **Erster Entwurf der KI:** S1 = „Orte entdecken“, weil es ohne Konto auskommt und am wenigsten riskant ist.

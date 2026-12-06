@@ -19,7 +19,7 @@ Das Frontend wird an den Browser ausgeliefert; der dort ausgeführte JavaScript-
 | Frontend | Darstellung, Navigation, Formulare, Kartenanzeige; REST-Aufrufe; keine verbindlichen fachlichen Entscheidungen |
 | Backend | REST API, Authentifizierung, Autorisierung, Geschäftslogik, Koordination von Datenzugriffen und externen Diensten |
 | PostgreSQL | Persistenz von Konten, Treffen, Orten, Teilnahmen und späteren Erweiterungen; Transaktionen und Constraints |
-| Kartenkachel-Dienst | Kartenhintergrund ab S2; Nutzungsbedingungen und Attribution beachten; Anbieter noch zu prüfen |
+| Kartenkachel-Dienst | Kartenhintergrund ab S2. basemap.de Web Raster ist der bevorzugte Kandidat. [Anbieterprüfung](../../plan/s2.md#kartenanbieter-und-öffentliche-nutzung) |
 | OSM / Overpass | Ortsdatenquelle für serverseitigen periodischen Import ab S6 |
 | E-Mail-Dienst | Versand der Bestätigungslinks ab S5; konkrete Integration offen |
 
@@ -111,8 +111,10 @@ Der [Ist-Vertrag](../current/openapi.yaml) beschreibt verfügbare Operationen. D
 | `POST /api/auth/logout` | B | Aktuelle Sitzung widerrufen | FR-19 | S1 |
 | `POST /api/auth/session/restore` | HttpOnly-Cookie und CSRF-Prüfung | Neuen Bearer für bestehende Sitzung ausgeben | FR-19 | S1 |
 | `POST /api/auth/email-verification` | – | Bestätigungstoken aus dem Link einlösen | FR-21 | S5 |
-| `GET /api/places?category&district` | – | Optionale Filter für den Ortskatalog | FR-15 | S2 |
-| `GET /api/places/{id}` | – | Ortsdetails inkl. geplanter Treffen, fehlende Angaben als `null` | FR-16 | S2 |
+| `GET /api/places/map` | – | Kompakte Ortsliste mit optionaler Mehrfachkategorie, Bezirk, Suchtext und Kartenausschnitt | FR-15 | S2 · Entwurf |
+| `GET /api/places/metadata` | – | Bezirke, Kategorien und amtliche Grenzgeometrie mit Quellenstand | FR-15 | S2 · Entwurf |
+| `GET /api/places/{id}` | – | Belegte Ortsdetails mit `null` für unbekannte Angaben | FR-16 | S2 · Entwurf |
+| `GET/HEAD /api/meetups?placeId=…` | – | Kommende öffentliche Treffen am Ort als gefilterte S1-Liste | FR-16 | S2 · Entwurf |
 | `GET/HEAD /api/meetups` | – | Kommende, nicht abgesagte Treffen einschließlich ausgebuchter Treffen und mit Schnellfilter „Heute“ | FR-01, FR-02 | S1 |
 | `GET/HEAD /api/meetups/{id}` | – | Treffendetails (auch Ziel des Teilen-Links) | FR-03, FR-11 | S1, S4 |
 | `POST /api/meetups` | B | Treffen mit bestätigter Host-Teilnahme anlegen. Quorum folgt in S3. | FR-07, FR-08 | S1, S3 |
@@ -125,7 +127,7 @@ Der [Ist-Vertrag](../current/openapi.yaml) beschreibt verfügbare Operationen. D
 | `GET /api/me/profile`, `PATCH /api/me/profile` | B | Eigenes Profil inkl. Sichtbarkeit je Feld | FR-20 | S5 |
 | `GET /api/users/{id}` | – | Öffentliches Profil (nur freigegebene Felder) | FR-20 | S5 |
 | `POST /api/meetups/{id}/reports` | B | Treffen mit Begründung melden | FR-23 | S5 |
-| `GET /api/tiles/{z}/{x}/{y}` | – | Kartenkacheln über Backend | FR-15 | S2 |
+| `GET /api/tiles/{z}/{x}/{y}` | – | Rasterkacheln über Backend | FR-15 | S2 · Entwurf |
 | `GET /api/meetups/{id}/calendar` | – | Kalenderdatei | FR-12 | S4 |
 | `GET /api/groups`, `POST /api/groups` | –, B | Gruppen auflisten, anlegen | FR-22 | S7 |
 | `POST /api/groups/{id}/members`, `DELETE /api/groups/{id}/members/me` | B | Gruppe beitreten, verlassen | FR-22 | S7 |

@@ -101,7 +101,7 @@ Ein eindeutiger Datenbank-Constraint auf Treffen und Nutzer verhindert doppelte 
 
 | Szenario | Ablauf / Regeln | FR |
 |---|---|---|
-| Orte entdecken | Frontend fragt Backend nach Orten/Details und Kartenkacheln; Backend liest Katalog bzw. Kachel-Adapter; unbekannte Angaben bleiben unbekannt | 14–16 |
+| Orte entdecken | Frontend lädt gefilterte Orte, Bezirksmetadaten und Kacheln über das eigene Backend. Ortsfakten und kommende Treffen am Ort haben getrennte Lade- und Fehlerzustände. [S2-Entwurf](../../plan/s2.md#api-entwurf) | 14–16 |
 | Treffen organisieren | REST → Meetings → Host-Berechtigung prüfen → Änderung/Absage speichern; Teilnahmeübersicht aus DB | 08–10, 13 |
 | Kalenderdatum und „Heute“ (S1) | Datumsfilter anhand der Zeitzone Europe/Berlin, kombiniert mit der Auswahl kommender Treffen | 02 |
 | Teilen und Kalenderexport (S4) | Öffentlicher Detail-Link; Backend liefert Kalenderdatei | 11, 12 |

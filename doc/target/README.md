@@ -12,5 +12,6 @@ Diese Dokumentation beschreibt den angestrebten Zustand und hält entschiedene G
 - [8. Querschnittliche Konzepte](08-crosscutting-concepts.md)
 - [11. Risiken und technische Schulden](11-risks.md)
 - [S1 · Geschäftsregeln, REST, Sicherheit und Persistenz](s1/README.md)
+- [S2 · Implementierungsplan, REST-Entwurf und Kartenanbieter](../../plan/s2.md)
 
 Grundlage ist die Interactive Creation (#39), ergänzt um API-Verträge, Workspace-Struktur, Datenmodell, Testkonzepte und Risiken aus der Single-Prompt-Version (#37). Widersprüche wurden zugunsten der Boundary Conditions aufgelöst. Der [Soll-Ist-Abgleich](../current/target-comparison.md) verweist auf die implementierten Bausteine und die offenen Zielentwürfe.
