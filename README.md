@@ -1,6 +1,6 @@
 # StadtConnect Mannheim
 
-**StadtConnect Mannheim** ist ein Web-Prototyp für Studierende, die gemeinsam Sport treiben, Lernpartner finden und Treffen organisieren möchten. Die Anwendung verbindet eine interaktive Karte mit Aktivitäten, Gruppen und Chats.
+**StadtConnect Mannheim** ist ein Web-Prototyp für Studierende, die gemeinsam Sport treiben, Lernpartner finden und Treffen organisieren möchten. Die Oberfläche verbindet eine interaktive Karte mit Sport- und Lerntreffen im geschlossenen Testbetrieb.
 
 > **CA 1 – Prototyp** · Technische Hochschule Mannheim
 
@@ -8,10 +8,9 @@
 
 - **Entdecken:** Sportflächen und Bibliotheken auf einer interaktiven Karte anzeigen, nach Kategorien und Stadtbezirken filtern sowie Ortsdetails öffnen.
 - **Startgebiet:** Die drei Mannheimer Stadtbezirke **Lindenhof, Neckarau und Rheinau** (einschließlich ihrer zugehörigen Stadtteile).
-- **Aktivitäten:** Sport- und Lerntreffen erstellen und Teilnahmen im Demo-Modus verwalten.
-- **Gruppen:** Gruppen beitreten oder verlassen und wiederkehrende Treffen organisieren.
-- **Chats:** Absprachen, z. B. zu Treffpunkt, Uhrzeit und mitzubringender Ausstattung, im Demo-Modus simulieren.
-- **Profil:** Eigene Aktivitäten und Gruppen einsehen sowie Demo-Daten verwalten.
+- **Aktivitäten** · Sport- und Lerntreffen suchen, filtern, erstellen und an ihnen teilnehmen.
+- **Mein Profil** · Ein synthetisches Hochschulkonto registrieren, anmelden und abmelden.
+- **Weitere Ausbaustufen** · Gruppen, Chats, Profilbearbeitung und E-Mail-Bestätigung sind geplant.
 
 ## Entwicklungsumgebung
 
@@ -96,7 +95,7 @@ Die lokale `.env` ist von Git und vom Docker-Build ausgeschlossen. Für eine Neu
 | `STADTCONNECT_RESTORE_CLIENTS_PER_MINUTE` | `60` | Restore-Versuche je Client und UTC-Minute. |
 | `STADTCONNECT_RESTORE_SESSIONS_PER_MINUTE` | `20` | Restore-Versuche mit gültigem Cookie je Sitzung und UTC-Minute. |
 | `POSTGRES_TEST_PORT` | `55433` | Loopback-Port im Test-Overlay. Die automatisierten Tests verwenden dynamische Ports. |
-| `STADTCONNECT_CARTO_BROWSER_KEY` | leer | Optionaler, für Browser bestimmter CARTO-Basemaps-Schlüssel für den Demo-Kartenhintergrund. |
+| `STADTCONNECT_CARTO_BROWSER_KEY` | leer | Optionaler, für Browser bestimmter CARTO-Basemaps-Schlüssel für den Kartenhintergrund. |
 
 Compose übergibt den DB-Verbindungsendpunkt als `DATABASE_URL` und die jeweils benötigten Zugangsdaten über `PGUSER`, `PGDATABASE` und `PGPASSWORD`. Die Rollen bleiben auch bei Leerzeichen im Passwort getrennt. Das Backend nutzt bei direktem Cargo-Start standardmäßig `127.0.0.1:8080`. Setze die App-Verbindung und die Pflichtwerte für den geschlossenen Auth-Modus. Bei direktem Testzugriff kann der Proxy-Schlüssel entfallen. `docker compose config --quiet` prüft die Konfiguration, ohne Geheimnisse auszugeben.
 
@@ -187,7 +186,7 @@ Nginx schreibt für `5xx` unter `/api/` einen JSON-Eintrag mit Status und Upstre
 
 ### Frontend ohne Compose ansehen
 
-Für die separate statische Vorschau Python 3 verwenden. Unter Windows startet `StadtConnect/start-server.bat` die Vorschau. Unter macOS und Linux kann sie aus dem Repository-Stamm gestartet werden.
+Die statische Vorschau zeigt Navigation und Layout. Konto, Ortsliste und Aktivitäten benötigen die Same-Origin-API des Compose-Stacks. Unter Windows startet `StadtConnect/start-server.bat` die Vorschau. Unter macOS und Linux kann sie aus dem Repository-Stamm gestartet werden.
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1 --directory StadtConnect
@@ -208,12 +207,13 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory StadtConnect
 | `make coverage` | Misst gezielt die Backend-Geschäftslogik und erzeugt HTML und LLVM-JSON unter `coverage/backend-unit/`. |
 | `make integration-tests` | Prüft PostgreSQL-Upgrades, Neuinstallation, Rollen, Katalog, Registrierung sowie Sitzungsgrenzen, Ablauf und Widerruf in flüchtigen Datenbanken. |
 | `make meetup-tests` | Gastabfragen und geschützte Treffensanlage mit isoliertem PostgreSQL und HTTP über Compose. |
+| `make frontend-e2e-tests` | Prüft die S1-Oberfläche mit Chromium, zwei Backends und einer isolierten Datenbank. |
 | `make auth-e2e-tests` | Prüft Login, Restore und Logout mit zwei Backends, PostgreSQL, Nginx und Chromium über Loopback-HTTP und HTTPS. |
 | `make compose-e2e-tests` | Gezielter Smoke-Test für Browser, Proxy, Registrierung über zwei Backends und DB-Wiederanlauf. |
 | `make e2e-tests` | Führt die lokalen Playwright-Tests aus und prüft Browser, Logs, Metriken und Healthchecks am Compose-Stack. |
 | `make test` | Führt `make check`, Unit-Tests einschließlich Coverage, Integrationstests sowie Browser- und Stack-Tests aus. Ein fehlgeschlagener Schritt ergibt einen von null verschiedenen Exit-Code. |
 
-Die beiden Docker-Testziele erzeugen jeweils einen eigenen Compose-Projektnamen und ein zufälliges Testpasswort. Sie benutzen freie Loopback-Ports und halten die Testdatenbank im Arbeitsspeicher. Nach dem Lauf entfernen sie die Container, Netzwerke und lokal gebauten Image-Tags des Testprojekts. Sie verwenden keine Entwicklungszugangsdaten und löschen keine Docker-Volumes. Für den Compose-Smoke-Test laufen Nginx, Axum und PostgreSQL vollständig. Playwright öffnet Karte und Ortsdetails und ruft die 25 realen Orte über `/api/places` unter derselben Origin ab. Die externen Kartenbilder werden durch Testbilder ersetzt. Die anschließende Betriebsprüfung korreliert HTTP-Antworten und JSON-Logs, prüft Metrikänderungen und pausiert ausschließlich die flüchtige PostgreSQL-Testinstanz, um Ausfall und Wiederherstellung zu prüfen.
+Die Docker-Testziele erzeugen jeweils einen eigenen Compose-Projektnamen und ein zufälliges Testpasswort. Sie benutzen freie Loopback-Ports und halten die Testdatenbank im Arbeitsspeicher. Nach dem Lauf entfernen sie die Container, Netzwerke und lokal gebauten Image-Tags des Testprojekts. Sie verwenden keine Entwicklungszugangsdaten und löschen keine Docker-Volumes. Für den Compose-Smoke-Test laufen Nginx, Axum und PostgreSQL vollständig. Playwright öffnet Karte und Ortsdetails und ruft die 25 realen Orte über `/api/places` unter derselben Origin ab. Die externen Kartenbilder werden durch Testbilder ersetzt. Die anschließende Betriebsprüfung korreliert HTTP-Antworten und JSON-Logs, prüft Metrikänderungen und pausiert ausschließlich die flüchtige PostgreSQL-Testinstanz, um Ausfall und Wiederherstellung zu prüfen.
 
 Öffne für den Coverage-Bericht `coverage/backend-unit/html/index.html`. Der maschinenlesbare Bericht liegt unter `coverage/backend-unit/llvm-cov.json`. Die Quote zählt ausführbare Zeilen aus den Bibliotheks-Unit-Tests des gesamten produktiven Core. Der Testplan beschreibt den Messbereich, ordnet jede Anforderung den Prüfungen zu und verlinkt die Code-Review-Checkliste. [Testpläne und Qualitätssicherung](testing/README.md)
 
@@ -226,20 +226,19 @@ Die optionalen Tests gegen externe Live-Dienste laufen separat mit `npm --prefix
 1. Unter **Entdecken** einen Stadtbezirk oder eine Ortskategorie auswählen.
 2. Auf einen Marker oder einen Eintrag in der Ergebnisliste klicken.
 3. Unter **Ortsdetails** Informationen zu Standort und Ausstattung ansehen.
-4. Über **Aktivität erstellen** ein Sport- oder Lerntreffen anlegen.
-5. Unter **Gruppen** und **Chats** weitere Treffen und Absprachen im Demo-Modus ausprobieren.
+4. Unter **Mein Profil** ein synthetisches Testkonto registrieren und anmelden.
+5. Über **Aktivität erstellen** ein Sport- oder Lerntreffen an einem Katalogort anlegen oder unter **Aktivitäten** teilnehmen.
 
 ## Technische Umsetzung
 
 - Webanwendung mit **HTML, CSS und JavaScript**.
 - Interaktive Karte mit **Leaflet** und Kartendaten beziehungsweise Kartenkacheln von **OpenStreetMap** und weiteren angegebenen Anbietern.
 - Geografische Begrenzung der angezeigten Orte auf Lindenhof, Neckarau und Rheinau.
-- Ortsdatenbestand mit lokal vorgehaltenen Informationen; eine Aktualisierung externer Daten kann durch Netzwerk- oder API-Einschränkungen scheitern.
+- Ortskatalog und Treffen über die Same-Origin-REST-API. Amtliche Bezirksgrenzen werden als statisches Asset ausgeliefert.
 
 ## Einschränkungen des Prototyps
 
-- **Demo-Anwendung:** Es gibt keine produktive Benutzerverwaltung und keine echte serverseitige Synchronisierung von Gruppen, Nachrichten und Aktivitäten über verschiedene Geräte hinweg.
-- **Lokale Daten:** Simulierte Aktivitäten, Chats und Profile werden nur im jeweiligen lokalen Demo-Zustand verwaltet. Ein anderes Gerät sieht diese Änderungen nicht automatisch.
+- **Geschlossener Testbetrieb** · Bis zur E-Mail-Bestätigung und Betriebsfreigabe in S5 sind ausschließlich synthetische Konten vorgesehen.
 - **Karten und Ortsdaten:** Externe Kartenkacheln benötigen Internet. Angaben zu Zugänglichkeit, Öffnungszeiten und Ausstattung sind nicht für jeden Ort vollständig verifiziert.
 - **Keine Reservierung:** Ein erstelltes Treffen reserviert keinen Sportplatz oder Lernraum.
 

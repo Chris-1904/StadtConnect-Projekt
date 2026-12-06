@@ -2,8 +2,8 @@
 set -eu
 
 case "${1:-}" in
-    integration|e2e|auth|meetups) suite=$1 ;;
-    *) printf 'Aufruf: %s integration|e2e|auth|meetups\n' "$0" >&2; exit 2 ;;
+    integration|e2e|auth|meetups|frontend) suite=$1 ;;
+    *) printf 'Aufruf: %s integration|e2e|auth|meetups|frontend\n' "$0" >&2; exit 2 ;;
 esac
 
 cd "$(dirname "$0")/.."
@@ -95,6 +95,15 @@ elif [ "$suite" = meetups ]; then
         postgres_meetup_upgrade_constraints_and_guest_contract -- --ignored
     address=$(compose "$@" port frontend 8080)
     python3 scripts/test-meetups.py "http://$address" \
+        docker compose --env-file /dev/null --project-name "$project" "$@"
+elif [ "$suite" = frontend ]; then
+    export STADTCONNECT_CARTO_BROWSER_KEY=synthetic-browser-key
+    compose "$@" up -d --build --wait --scale backend=2
+    address=$(compose "$@" port frontend 8080)
+    export STADTCONNECT_ORIGIN="http://$address"
+    compose "$@" up -d --wait --no-deps --scale backend=2 backend
+    wait_auth_proxy
+    node StadtConnect/tests/frontend-compose.cjs "$STADTCONNECT_ORIGIN" \
         docker compose --env-file /dev/null --project-name "$project" "$@"
 elif [ "$suite" = auth ]; then
     compose "$@" up -d --build --wait --scale backend=2

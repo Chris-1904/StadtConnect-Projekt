@@ -13,6 +13,9 @@ const root=path.resolve(__dirname,'..'),origin='http://stadtconnect.test',data=r
  let failure = null;
  try{const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce'});
   await context.route('**/*',async route=>{const url=new URL(route.request().url());
+   if(url.origin===origin&&url.pathname==='/api/places')return route.fulfill({json:data.items});
+   if(url.origin===origin&&url.pathname==='/api/meetups')return route.fulfill({json:{items:[],nextCursor:null}});
+   if(url.origin===origin&&url.pathname==='/api/auth/session/restore')return route.fulfill({status:401,json:{code:'SESSION_NOT_RESTORABLE'}});
    if(url.origin===origin&&url.pathname==='/map-config.js')return route.fulfill({contentType:'text/javascript',body:`globalThis.STADTCONNECT_CARTO_BROWSER_KEY = ${JSON.stringify(browserKey)};`});
    if(url.hostname==='stadtconnect.test'){const file=path.resolve(root,url.pathname==='/'?'index.html':decodeURIComponent(url.pathname.slice(1)));if(!file.startsWith(root+path.sep))return route.fulfill({status:403,body:''});try{return route.fulfill({body:await fs.readFile(file),contentType:({'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'})[path.extname(file)]||'text/plain'})}catch{return route.fulfill({status:404,body:''})}}
    if(url.hostname==='basemaps.cartocdn.com'){try{if(!tiles.has(url.href))tiles.set(url.href,(async()=>{const r=await fetch(url.href,{signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error(`HTTP ${r.status}`);return Buffer.from(await r.arrayBuffer())})());return route.fulfill({body:await tiles.get(url.href),contentType:'image/png'})}catch(e){failedTiles.push({tile:url.pathname,error:e.name,detail:e.cause?.code||e.message});return route.fulfill({status:503,body:''})}}

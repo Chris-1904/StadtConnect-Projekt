@@ -1,15 +1,10 @@
 # StadtConnect Mannheim
 
-Buildfreier lokaler Web-Prototyp für studentische Sport- und Lerntreffen ab 18 Jahren. Die bestehende Anwendung wurde direkt im vorhandenen Ordner weiterentwickelt. Design und Hauptnavigation bleiben erhalten.
+Buildfreies Frontend für studentische Sport- und Lerntreffen ab 18 Jahren.
 
 ## Start
 
-- Windows: `start-server.bat` doppelklicken (Python 3 erforderlich).
-- macOS/Linux: `sh start-server.sh` im Projektordner (Python 3 erforderlich).
-- Browser: **http://localhost:8000**.
-- Alternativ: `python -m http.server 8000 --bind 127.0.0.1`.
-
-Alle Anwendungsskripte, Bibliotheken, Bezirksgrenzen und der Ortsbestand liegen lokal. Internet wird für echte CARTO-Kartenbilder und die optionale OSM-Aktualisierung benötigt. Zum Ansehen kann auch `index.html` geöffnet werden; für konsistente Browser-Speicherung den lokalen Server verwenden. `localhost`, `127.0.0.1` und `file:` haben möglicherweise getrennte Speicher.
+Starte den [Compose-Stack](../README.md#vollständigen-stack-lokal-starten) und öffne standardmäßig **http://127.0.0.1:8000**. Die Oberfläche ruft die API unter derselben Origin auf. Internetzugriff wird für echte CARTO-Kartenbilder benötigt.
 
 ## Geografisches Gebiet und Orte
 
@@ -26,9 +21,7 @@ Entdecken bietet Suche, kombinierbare Kategorien-/Bezirksfilter, scrollbare Orts
 
 ## Datenversorgung
 
-Beim Start und Filtern erfolgt keine externe Ortsabfrage. „OSM aktualisieren“ fragt einen konfigurierten Anbieter einmal mit einer Sammelabfrage und Originalgeometrie/-metadaten an. Bei Fehlern bleibt der lokale Bestand erhalten; mindestens 60 Sekunden Wartezeit, längeres zugängliches `Retry-After` wird berücksichtigt. Keine Endpunktwechsel oder automatischen Wiederholungsschleifen.
-
-Aktuelle OSM-Daten konnten hier wegen HTTP 406/429, Timeout und HTTP 502 nicht zuverlässig bezogen werden. Deshalb ist der ausgelieferte lokale Bestand ausdrücklich ein amtlicher Ersatzbestand; es wird keine aktuelle OSM-Vollständigkeit behauptet. Reale CARTO-Kartenbilder wurden erfolgreich geprüft.
+Der Browser lädt alle 25 realen Orte über `GET /api/places`. Der Katalog steuert Ortsliste, Marker, Details und Ortsauswahl. „Orte neu laden“ wiederholt den API-Abruf. Die amtlichen Bezirksgrenzen stammen aus dem ausgelieferten Geometriebestand.
 
 ### Öffnungszeiten und Ausstattung automatisch aktualisieren
 
@@ -44,25 +37,13 @@ Der Befehl lädt die bereits bekannten offiziellen Ortsseiten, wertet sie aus un
 
 Bei einem erfolgreichen optionalen OSM-Import wird `opening_hours` automatisch ausgewertet. Unterstützt sind einfache Wochenzeiten, geschlossene Tage, `PH off` und ausdrücklich belegtes `24/7`. Komplexe Sonderregeln bleiben unbekannt; abweichende auswertbare Quellen werden als „Angaben ungeklärt“ angezeigt. Es gibt keine Berechnung „jetzt geöffnet“ und keine zusätzliche API mit Schlüssel. Das Öffnen von Ortsdetails fragt keine externen Informationen ab.
 
-## Aktivitäten, Gruppen, Chats und Profile
+## Aktivitäten und Konto
 
-Die bisherigen Abläufe bleiben erhalten: Treffen erstellen/bearbeiten/absagen, beitreten/zurückziehen; Gruppen erstellen/beitreten/verlassen; lokale Chats mit Teilnahme-/Mitgliedschaftsprüfung; Profilbearbeitung, Sichtbarkeit, Demo-Profilwechsel und Registrierung ab 18 ohne Passwort. Profilwechsel unter „Mein Profil → Profil wechseln“ erlaubt Vorführungen mit Max, Mia, Jonas und Lea.
+Gäste können kommende Treffen filtern und deren öffentliche Details öffnen. Kategorie, Bezirk, Datum und Heute werden vom Backend gefiltert. „Weitere Aktivitäten laden“ verwendet den API-Cursor. Textsuche, freie Plätze und das Sieben-Tage-Fenster „Diese Woche“ wirken auf die geladenen Seiten. Das persönliche Teilnahmeergebnis steht im jeweiligen Treffendetail.
 
-Neue und bearbeitete Aktivitäten können nur gültige reale Orte aus den drei Bezirken auswählen. Fiktive Demoaktivitäten tragen eine sichtbare Kennzeichnung. Sie sind keine tatsächlich angekündigten Veranstaltungen. Eine Teilnahme reserviert weder eine Sportfläche noch einen Bibliotheksplatz oder Gruppenraum.
+Synthetische Konten können sich mit einer freigegebenen Hochschul-Domain registrieren und anmelden. Der Browser stellt die Sitzung bei Reload bis zur absoluten Serverfrist von 24 Stunden über ein HttpOnly-Cookie wieder her. Der Bearer bleibt im Arbeitsspeicher. Aktivitätserstellung, Beitritt und Rückzug aktualisieren die Ansichten anhand des API-Ergebnisses.
 
-## Bestehende Daten und Migration
-
-Der vorhandene Local-Storage-Schlüssel `stadtconnect_students_v3` bleibt erhalten. Alte Bezirkspräferenzen Almenhof/Niederfeld werden Neckarau zugeordnet. Unzulässige Orte, fiktive Standorte sowie alte OSM-Mittelpunkte ohne Originalgeometrie und Objektmetadaten werden nicht wieder als Ergebnisse oder Auswahl angeboten. Ausgeschlossene gespeicherte Orte bleiben unter `quarantinedPlaces`, Originalstände unter `stadtconnect_recovery_v3` bzw. Schlüsseln mit Zeitstempel erhalten.
-
-Nutzeraktivitäten ohne gültigen Ort bleiben erhalten, werden aber nicht mehr als aktuelle Angebote angezeigt. Ihre Hosts können im Profil die Details öffnen und einen gültigen Ort neu zuordnen. Es erfolgt keine heimliche Verlegung zu einer beliebigen Anlage. Ältere v1-Daten bleiben zusätzlich im bisherigen Legacy-Archiv erhalten.
-
-„Mein Profil → Demo-Sicherung“ exportiert aktuellen Stand und vorhandene Sicherungen. Eine Importoberfläche ist nicht implementiert. Zurücksetzen verlangt eine Bestätigung und erhält Sicherungen. Browserbereinigung kann lokale Daten löschen; gleichzeitige Änderungen mehrerer Tabs werden nicht zusammengeführt.
-
-## Real und simuliert
-
-**Reale Daten:** amtliche Bezirks-/Objektgeometrien, offizielle Bibliotheks-Standortpunkte, automatisch ausgelesene Bibliothekszeiten und belegte Ausstattung sowie CARTO-/OSM-Kartenbilder. Die aktuelle öffentliche Nutzbarkeit, Vor-Ort-Sperrungen, einzelne Gerätepositionen und Vollständigkeit sind nicht unabhängig bestätigt.
-
-**Lokale Simulation:** Konten/Anmeldung, Studierendenstatus, Treffen, Teilnehmerplätze, Gruppen, Chats und Meldungen. Kein Backend, keine Kommunikation zwischen Geräten, keine Moderation oder Reservierung. Es wird kein Passwort angefordert. Hochschule ist eine Selbstauskunft.
+Gruppen, Chats, Profilbearbeitung, eigene Treffenslisten und geplante Treffen je Ort folgen in späteren Ausbaustufen. Frühere lokale Demo-Konten und Demo-Aktivitäten werden von der S1-Oberfläche weder eingelesen noch übertragen.
 
 ## Tests und Wartung
 
@@ -85,19 +66,19 @@ Mit `STADTCONNECT_CHROME` kann ein anderer Browser ausdrücklich gewählt werden
 | Befehl | Umfang |
 | --- | --- |
 | `npm test` | Node-, Python- und Browser-Prüfungen mit lokalen Daten und simulierten Diensten |
-| `npm run test:node` | Syntax von `app.js`, Geometrie, Quellen und Ortsinformationen |
+| `npm run test:node` | Syntax der Anwendungsskripte, Geometrie, Quellen und Ortsinformationen |
 | `npm run test:python` | HTML-Extraktion der Bibliotheksinformationen |
-| `npm run test:browser` | Geografie und Migration, Smoke/Responsive, Ortsdetails und Komfortfunktionen |
+| `npm run test:browser` | Geografie, API- und Sitzungsfehler, responsive Ortsdetails, Pagination und Berliner Zeitregeln |
 | `npm run test:compose -- http://127.0.0.1:8000` | Browser-Smoke-Test gegen einen bereits gestarteten Compose-Stack mit 25 Ortsdatensätzen |
 | `npm run test:live` | Browser mit echten CARTO-Kacheln und Diagnose der öffentlichen Overpass- und CARTO-Dienste |
 | `npm run test:all` | Führt die Testgruppen aus `npm test` und `npm run test:live` aus |
 
-Die lokalen Browser-Skripte laden die Projektdateien über Playwright und kommen ohne separaten Webserver aus. Für den Compose-Smoke-Test startet `make e2e-tests` einen eigenen Stack. Der npm-Testlauf führt nach einem fehlgeschlagenen Testprogramm die übrigen Programme aus und meldet anschließend einen Fehlerstatus. Neue Protokolle, JSON-Berichte und Screenshots liegen in separaten, von Git ignorierten Laufverzeichnissen unter `tests/artifacts/`. Die lokalen Testskripte erzeugen auch bei Einzelaufrufen eigene Ausgabeverzeichnisse für ihre Dateien. Die eingecheckten Berichte unter `tests/` und Bilder unter `tests/screenshots/` dokumentieren frühere Läufe.
+Die lokalen Browser-Skripte laden die Projektdateien über Playwright und kommen ohne separaten Webserver aus. `make frontend-e2e-tests` prüft die Anwendung gegen einen isolierten Compose-Stack. Der npm-Testlauf führt nach einem fehlgeschlagenen Testprogramm die übrigen Programme aus und meldet anschließend einen Fehlerstatus. Neue Protokolle, JSON-Berichte und Screenshots liegen in separaten, von Git ignorierten Laufverzeichnissen unter `tests/artifacts/`. Die lokalen Testskripte erzeugen auch bei Einzelaufrufen eigene Ausgabeverzeichnisse für ihre Dateien. Die eingecheckten Berichte unter `tests/` und Bilder unter `tests/screenshots/` dokumentieren frühere Läufe.
 
-### Verifizierter Lauf unter Kali Linux am 5. Dezember 2026
+### Historischer Prototyp-Lauf unter Kali Linux am 5. Dezember 2026
 
 Alle 327 lokalen Prüfungen und 10 Browser-Prüfungen mit echten CARTO-Kacheln bestanden. Der Browser lud 42 echte Kartenkacheln. Bei den zwei externen Dienstprüfungen bestand CARTO. `overpass.private.coffee` antwortete mit HTTP 200 und dem Inhaltstyp `text/html`. Die Antwort enthielt kein auswertbares JSON mit OSM-Elementen. Deshalb meldete `npm run test:all` insgesamt 338 bestandene und eine fehlgeschlagene Prüfung und endete mit Status 1. Der gleiche Overpass-Fehler trat in beiden vollständigen Läufen auf.
 
 `scripts/update-geodata.mjs` und die Quellenhinweise dokumentieren den optionalen Datenimport. Proj4js dient nur dem Wartungsimport, wird nicht im Browser geladen und liegt mit Lizenz unter `scripts/vendor/`.
 
-Relative Assets, Touchbedienung, dynamische Kartengröße und Safe-Area-Abstände bleiben für eine spätere Capacitor-Integration vorbereitet. In ein späteres Webverzeichnis gehören `index.html`, `styles.css`, `app.js`, `geo.js`, `place-info.js`, `place-data.js`, `data/catalog.js`, `data/QUELLEN.md` und `assets/`; keine Recherchedaten oder Test-/Wartungsskripte. Native Projekte wurden nicht angelegt oder auf Android/iOS getestet.
+Relative Assets, Touchbedienung, dynamische Kartengröße und Safe-Area-Abstände bleiben für eine spätere Capacitor-Integration vorbereitet. In ein späteres Webverzeichnis gehören `index.html`, `styles.css`, `app.js`, `api.js`, `berlin-time.js`, `geo.js`, `place-info.js`, `place-data.js`, `data/catalog.js`, `data/QUELLEN.md` und `assets/`; keine Recherchedaten oder Test-/Wartungsskripte. Native Projekte wurden nicht angelegt oder auf Android/iOS getestet.

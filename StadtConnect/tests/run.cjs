@@ -7,6 +7,8 @@ const node = process.execPath;
 const suites = {
   node: [
     ['syntax', node, ['--check', 'app.js']],
+    ['api-syntax', node, ['--check', 'api.js']],
+    ['time-syntax', node, ['--check', 'berlin-time.js']],
     ['geography', node, ['tests/geography.cjs']],
     ['place-info', node, ['tests/place-info.cjs']],
   ],
