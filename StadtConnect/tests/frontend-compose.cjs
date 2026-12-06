@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const { firefox } = require('playwright');
 const { launchBrowser } = require('./browser.cjs');
 const { items } = require('../data/catalog.json');
 
@@ -12,6 +13,7 @@ const fill = (page, form, name, value) => page.locator(`#${form} [name="${name}"
 const submit = (page, form) => page.locator(`#${form} [type=submit]`).click();
 const response = (page, path, method = 'GET') => page.waitForResponse(r =>
   new URL(r.url()).pathname === path && r.request().method() === method);
+const germanDate = day => day.split('-').reverse().join('.');
 const checkText = (page, text) => page.getByText(text, { exact: true }).first().waitFor();
 const compose = (...args) => execFileSync(command, [...prefix, ...args], { stdio: 'ignore' });
 
@@ -29,16 +31,29 @@ async function login(page, email) {
   return data;
 }
 
-async function registerAndLogin(page, displayName, email) {
+async function registerAndLogin(page, displayName, email, checkAge = false) {
   await navigate(page, 'Mein Profil');
   await action(page, 'register').click();
   await fill(page, 'registerForm', 'displayName', displayName);
   await fill(page, 'registerForm', 'email', email);
-  await fill(page, 'registerForm', 'birthDate', '2000-02-29');
+  const birthDate = page.locator('#registerForm [name=birthDate]');
+  assert.equal(await birthDate.getAttribute('placeholder'), 'TT.MM.JJJJ');
+  if (checkAge) {
+    const young = await page.evaluate(() => berlinTime.day());
+    await birthDate.fill(germanDate(young));
+    await fill(page, 'registerForm', 'password', password);
+    const rejected = response(page, '/api/auth/register', 'POST');
+    await submit(page, 'registerForm');
+    assert.equal((await rejected).status(), 400);
+    await checkText(page, 'Das Mindestalter beträgt 18 Jahre.');
+  }
+  await birthDate.fill('29.02.2000');
   await fill(page, 'registerForm', 'password', password);
   const pending = response(page, '/api/auth/register', 'POST');
   await submit(page, 'registerForm');
-  assert.equal((await pending).status(), 201);
+  const registered = await pending;
+  assert.equal(registered.status(), 201);
+  assert.equal(registered.request().postDataJSON().birthDate, '2000-02-29');
   return login(page, email);
 }
 
@@ -46,7 +61,7 @@ async function main() {
   const browser = await launchBrowser();
   const errors = [];
   async function context(viewport = { width: 1440, height: 900 }) {
-    const ctx = await browser.newContext({ viewport, timezoneId: 'Pacific/Honolulu', reducedMotion: 'reduce' });
+    const ctx = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'Pacific/Honolulu', reducedMotion: 'reduce' });
     await ctx.route('https://basemaps.cartocdn.com/**', route => route.fulfill({ contentType: 'image/png', body: pixel }));
     await ctx.addInitScript(() => {
       globalThis.cspViolations = [];
@@ -118,7 +133,8 @@ async function main() {
     assert.equal(await form.locator('[name=placeId]').inputValue(), place.id);
     const date=await host.evaluate(() => berlinTime.addDays(berlinTime.day(),1));
     await fill(host, 'activityForm', 'title', '<img src=x onerror=alert(1)> Testtreffen');
-    await fill(host, 'activityForm', 'date', date);
+    await fill(host, 'activityForm', 'date', germanDate(date));
+    assert.equal(await form.locator('[name=time]').getAttribute('placeholder'), 'HH:mm');
     await fill(host, 'activityForm', 'time', '18:30');
     await fill(host, 'activityForm', 'meetingPoint', 'Am Eingang');
     await fill(host, 'activityForm', 'maxParticipants', '2');
@@ -145,10 +161,15 @@ async function main() {
         return url.pathname === '/api/meetups' && url.searchParams.get(param) === value;
       });
       const control = guest.locator(`[data-filter=activity-${field}]`);
-      if (field==='date') await control.fill(value);
+      if (field==='date') {
+        await control.fill(germanDate(value));
+        await control.press('Tab');
+      }
       else await control.selectOption(value);
       assert.equal(new URL((await pending).url()).searchParams.get(param), value);
     }
+    assert.equal(await guest.evaluate(() => navigator.language), 'en-US');
+    await checkGermanFilter(guest, date);
     await guest.locator('.activity-card').first().waitFor();
     assert.equal(await guest.locator('.activity-card').count(), 1);
     const today = guest.waitForResponse(r => new URL(r.url()).searchParams.get('today') === 'true');
@@ -267,4 +288,132 @@ async function main() {
   } finally { await browser.close(); }
 }
 
-main().catch(error => { console.error(error.stack || error.message); process.exitCode = 1; });
+async function firefoxRegression() {
+  const browser = await firefox.launch();
+  console.log(`Firefox ${browser.version()} (von Playwright verwaltet)`);
+  try {
+    const ctx = await browser.newContext({
+      locale: 'de-DE', timezoneId: 'Pacific/Honolulu', viewport: { width: 375, height: 850 }
+    });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(10000);
+    await ctx.route('https://basemaps.cartocdn.com/**', route =>
+      route.fulfill({ contentType: 'image/png', body: pixel }));
+    await page.goto(origin + '/#/profil');
+    assert.equal(await page.evaluate(() => navigator.language), 'de-DE');
+    await registerAndLogin(page, 'Synthetisches Firefox-Konto', 'ui-firefox@stud.th-mannheim.de', true);
+
+    const restorePath = '/api/auth/session/restore';
+    for (const headers of [
+      { Origin: 'null', 'X-StadtConnect-Intent': 'same-origin' },
+      { Origin: 'https://external.invalid', 'X-StadtConnect-Intent': 'same-origin' },
+      { Origin: origin }
+    ]) {
+      const denied = await ctx.request.post(origin + restorePath, { headers });
+      assert.equal(denied.status(), 403);
+      assert.equal((await denied.json()).code, 'CSRF_REJECTED');
+    }
+    const restored = response(page, restorePath, 'POST');
+    await page.reload();
+    const restoredResponse = await restored;
+    assert.equal(restoredResponse.status(), 200);
+    assert.equal(await restoredResponse.request().headerValue('origin'), origin);
+    assert.equal(await restoredResponse.request().headerValue('referer'), null);
+    await page.getByRole('heading', { name: 'Synthetisches Firefox-Konto', exact: true }).waitFor();
+
+    const targets = await page.evaluate(async () => {
+      const original = window.fetch;
+      let fetches = 0;
+      window.fetch = () => { fetches++; throw new Error('fetch'); };
+      try {
+        const codes = [];
+        for (const path of ['https://external.invalid/api/auth/login', '//external.invalid/api/meetups',
+          '/\\external.invalid/api/meetups', location.origin.replace(/:\d+$/, ':1') + '/api/meetups',
+          'blob:' + location.origin + '/api/meetups', '/api/../index.html']) {
+          try {
+            await apiRequest(path, { method: 'POST', cookie: true, token: 'synthetic', body: { password: 'synthetic' } });
+            codes.push('accepted');
+          } catch (error) {
+            codes.push(error.code);
+          }
+        }
+        return { fetches, codes };
+      } finally { window.fetch = original; }
+    });
+    assert.deepEqual(targets, { fetches: 0, codes: Array(6).fill('API_INVALID_TARGET') });
+
+    const redirectPath = '/api/regression-redirect';
+    let followed = 0;
+    await page.route('https://external.invalid/**', route => { followed++; return route.abort(); });
+    await page.route(origin + redirectPath, route => route.fulfill({
+      status: 307, headers: { Location: 'https://external.invalid/api/meetups' }
+    }));
+    const redirectError = await page.evaluate(async path => {
+      try {
+        await apiRequest(path, { method: 'POST', cookie: true, token: 'synthetic', body: { password: 'synthetic' } });
+      } catch (error) { return error.status; }
+    }, redirectPath);
+    assert.equal(redirectError, 0);
+    assert.equal(followed, 0);
+    console.log('OK Firefox: Registrierung ab 18, Login, Restore, Origin, Referrer, CSRF, API-Ziel und Redirect');
+
+    const place = items.find(p => p.district === 'Rheinau' && p.categories.includes('Basketballplätze'));
+    await page.goto(origin + '/#/entdecken/' + place.id);
+    await page.locator('.place-primary-action').click();
+    const date = await page.evaluate(() => berlinTime.addDays(berlinTime.day(), 2));
+    await fill(page, 'activityForm', 'title', 'Synthetisches Firefox-Treffen');
+    await fill(page, 'activityForm', 'date', germanDate(date));
+    await fill(page, 'activityForm', 'endDate', germanDate(date));
+    await fill(page, 'activityForm', 'time', '6:30 PM');
+    await fill(page, 'activityForm', 'endTime', '19:30');
+    await fill(page, 'activityForm', 'meetingPoint', 'Am Eingang');
+    await submit(page, 'activityForm');
+    await checkText(page, 'Bitte gib eine gültige Uhrzeit im Format HH:mm ein (00:00 bis 23:59).');
+    await fill(page, 'activityForm', 'time', '18:30');
+    const pending = response(page, '/api/meetups', 'POST');
+    await submit(page, 'activityForm');
+    const created = await pending;
+    assert.equal(created.status(), 201);
+    const payload = created.request().postDataJSON();
+    const instants = await page.evaluate(day => ['18:30', '19:30'].map(time => berlinTime.instants(day, time)[0]), date);
+    assert.deepEqual([payload.startsAt, payload.endsAt], instants);
+    await checkText(page, 'Du organisierst dieses Treffen.');
+    await navigate(page, 'Aktivitäten');
+    await checkGermanFilter(page, date);
+    await navigate(page, 'Mein Profil');
+    const logout = response(page, '/api/auth/logout', 'POST');
+    await action(page, 'logout').click();
+    assert.equal((await logout).status(), 204);
+    const denied = response(page, restorePath, 'POST');
+    await page.reload();
+    assert.equal((await denied).status(), 401);
+    console.log('OK Firefox de-DE: deutsche Zeitvalidierung, Start/Ende, Datumsfilter, mobiler Kalender und Logout');
+  } finally { await browser.close(); }
+}
+
+async function checkGermanFilter(page, date) {
+  const input = page.locator('[data-filter=activity-date]');
+  assert.equal(await input.getAttribute('placeholder'), 'TT.MM.JJJJ');
+  await input.fill('31.02.2027');
+  await input.press('Tab');
+  await checkText(page, 'Bitte gib ein gültiges Datum im Format TT.MM.JJJJ ein.');
+  await input.fill(germanDate(date));
+  await input.press('Tab');
+  const summary = page.locator('.date-field summary');
+  await summary.focus();
+  await summary.press('Enter');
+  const calendar = page.locator('.date-calendar[open]');
+  await calendar.locator('[title=Montag]').waitFor();
+  await calendar.locator('[title=Sonntag]').waitFor();
+  const expected = await page.evaluate(day => berlinTime.format(day + 'T12:00:00Z', {
+    month: 'long', year: 'numeric'
+  }), date);
+  assert.equal(await calendar.locator('[data-month-label]').innerText(), expected);
+  assert.ok(await calendar.evaluate(el => el.scrollWidth <= el.clientWidth));
+  const pending = page.waitForResponse(r => new URL(r.url()).searchParams.get('date') === date);
+  await calendar.locator(`[data-calendar-day="${date}"]`).press('Enter');
+  assert.equal((await pending).status(), 200);
+  assert.equal(await input.inputValue(), germanDate(date));
+}
+
+main().then(firefoxRegression).catch(error => { console.error(error.stack || error.message); process.exitCode = 1; });

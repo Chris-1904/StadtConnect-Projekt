@@ -26,7 +26,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && apt-get install -y --no-install-recommends git make openssl python3 \
     && rustup component add rustfmt clippy \
     && npm --prefix /tmp/stadtconnect-browser ci \
-    && /tmp/stadtconnect-browser/node_modules/.bin/playwright install --with-deps chromium \
+    && /tmp/stadtconnect-browser/node_modules/.bin/playwright install --with-deps chromium firefox \
     && rm -rf /var/lib/apt/lists/* /tmp/stadtconnect-browser /root/.npm \
     && groupadd --gid 29999 docker-access \
     && useradd --create-home --shell /bin/bash --groups docker-access vscode

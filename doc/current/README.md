@@ -22,8 +22,8 @@ Docker Compose startet Nginx, Rust-Backend und PostgreSQL. Die einmaligen Dienst
 | Frontend-Baustein | Verantwortung |
 |---|---|
 | Nginx | Liefert das statische Webverzeichnis aus. Verwendet Docker-DNS für den Backend-Dienst, leitet `/api/` mitsamt Präfix weiter und beantwortet `/metrics` mit `404`. |
-| Oberfläche | `index.html`, `styles.css` und `app.js` bilden die bestehenden Ansichten und binden die Aktivitäten und Kontofunktionen an. `berlin-time.js` verwendet IANA-Zeitdaten des Browsers für Darstellung und explizite Zeitumstellungswahl. |
-| API-Client | `api.js` kapselt Same-Origin-Fetch, Problemantworten und den flüchtigen Bearer. Das HttpOnly-Cookie dient dem Restore. Die öffentliche Oberfläche nutzt CSP mit lokalen Skripten und freigegebenem CARTO-Bildhost. |
+| Oberfläche | `index.html`, `styles.css` und `app.js` bilden die bestehenden Ansichten und binden die Aktivitäten und Kontofunktionen an. `berlin-time.js` verwendet IANA-Zeitdaten des Browsers für Darstellung und explizite Zeitumstellungswahl. `date-input.js` stellt den deutschen Kalender bereit und konvertiert zwischen TT.MM.JJJJ und ISO-Kalenderdaten. |
+| API-Client | `api.js` beschränkt Fetch explizit auf HTTP(S)-Ziele derselben Origin unter `/api/`. Fetch verwendet für Firefox den Modus `cors` mit `no-referrer` und bricht bei Weiterleitungen ab. Der Client kapselt Problemantworten und den flüchtigen Bearer. Das HttpOnly-Cookie dient dem Restore. Die öffentliche Oberfläche nutzt CSP mit lokalen Skripten und freigegebenem CARTO-Bildhost. |
 | Karte und Ortsdaten | `geo.js`, `place-info.js`, `place-data.js` und `data/catalog.js` liefern Bezirksgeometrie und die Aufbereitung der über `/api/places` gelieferten Ortsinformationen. Leaflet, MarkerCluster und die in der Oberfläche verlinkten Quellenangaben werden lokal ausgeliefert. |
 | Datenpflege | Die Skripte unter `StadtConnect/scripts/` erzeugen und prüfen Katalog- und Zusatzdaten außerhalb des laufenden Compose-Stacks. |
 

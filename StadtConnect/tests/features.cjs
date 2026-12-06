@@ -52,12 +52,12 @@ async function main() {
     await field('placeId').selectOption(selected);
     await field('title').fill('Zeitumstellungsprobe');
     await field('meetingPoint').fill('Am Eingang');
-    await field('date').fill('2027-03-28');
+    await field('date').fill('28.03.2027');
     await field('time').fill('02:30');
     await button.click();
     await form.getByText(/Diese Uhrzeit gibt es/).waitFor();
     assert.equal(submissions.length,0);
-    await field('date').fill('2027-10-31');
+    await field('date').fill('31.10.2027');
     await field('endTime').fill('02:30');
     await field('startOffset').waitFor();
     await field('endOffset').waitFor();

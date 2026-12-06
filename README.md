@@ -16,7 +16,7 @@
 
 Verwende Docker Engine unter Linux oder Docker Desktop mit Linux-Containern unter macOS beziehungsweise Windows mit WSL 2. Dein Host-Benutzer braucht Zugriff auf diese Docker-Installation. Die Image-Definition unterstützt AMD64 und ARM64. Öffne das Repository in VS Code mit der Erweiterung Dev Containers und wähle **Dev Containers: Reopen in Container**. Unter Windows das Repository aus einem WSL-2-Workspace öffnen. Beim ersten Start baut der Editor das Entwicklungsimage und installiert die Frontend-Testabhängigkeiten mit `npm ci`. Nach Änderungen an Image-Definition oder npm-Lockdatei den Container neu bauen.
 
-Das Image verwendet Debian 13, Rust und Cargo 1.100.1 mit rustfmt 1.11.0, Clippy 0.1.100, `llvm-tools-preview` (LLVM 23.1.5) und `cargo-llvm-cov` 0.9.3 sowie Node.js 24.22.2 mit npm 11.19.1. Python 3.13.5, Git 2.47.3, GNU Make 4.4.1, OpenSSL und die Browserbibliotheken stammen aus einem festen Debian-Paketstand. Docker CLI und der separate Docker Engine-Dienst verwenden 29.10.1 mit Compose v5.8.0 und Buildx 0.39.1. Das Image bringt außerdem das zu Playwright 1.65.2 passende Chromium mit. Die Versionsstände lassen sich im Container prüfen.
+Das Image verwendet Debian 13, Rust und Cargo 1.100.1 mit rustfmt 1.11.0, Clippy 0.1.100, `llvm-tools-preview` (LLVM 23.1.5) und `cargo-llvm-cov` 0.9.3 sowie Node.js 24.22.2 mit npm 11.19.1. Python 3.13.5, Git 2.47.3, GNU Make 4.4.1, OpenSSL und die Browserbibliotheken stammen aus einem festen Debian-Paketstand. Docker CLI und der separate Docker Engine-Dienst verwenden 29.10.1 mit Compose v5.8.0 und Buildx 0.39.1. Das Image bringt außerdem das zu Playwright 1.65.2 passende Chromium und Firefox mit. Die Versionsstände lassen sich im Container prüfen.
 
 ```sh
 rustc --version
@@ -39,7 +39,7 @@ Der Editor verbindet sich als Benutzer `vscode`. Die Gruppe `docker-access` (GID
 
 Der Dev-Container und sein Docker-Dienst teilen sich den Netzwerk-Namespace. Compose-Ports bleiben an dessen Loopback gebunden. Der Editor leitet Port 8000 an den lokalen Browser weiter. Wenn du `STADTCONNECT_FRONTEND_PORT` änderst, leite den gewählten Port im Editor manuell weiter. Docker 29 verwendet hier weiter den klassischen Image-Store im separaten Dev-Container-Volume `docker-state`. Dort liegen die Images und benannten Datenbank-Volumes des inneren Dienstes. Derselbe Compose-Projektname auf dem Host und im Dev-Container bezeichnet zwei getrennte Umgebungen. Für bestehende Volumes die dazugehörigen Zugangsdaten beibehalten.
 
-Alternativ kannst du die Befehle auf dem Host ausführen. Dafür benötigst du Docker mit Compose ab v2.24.4, GNU Make, die in der Entwicklungsumgebung verwendete Rust-Toolchain mit rustfmt und Clippy, Node.js (Frontend-Mindestversion 20), npm, Python 3 und OpenSSL. Installiere die Frontend-Abhängigkeiten mit `npm --prefix StadtConnect ci`. Bei fehlendem System-Chromium installiere den Browser mit `npm --prefix StadtConnect run browser:install`. Die Befehle beginnen im Repository-Stamm. [Frontend-Testkonfiguration](StadtConnect/README.md#tests-und-wartung)
+Alternativ kannst du die Befehle auf dem Host ausführen. Dafür benötigst du Docker mit Compose ab v2.24.4, GNU Make, die in der Entwicklungsumgebung verwendete Rust-Toolchain mit rustfmt und Clippy, Node.js (Frontend-Mindestversion 20), npm, Python 3 und OpenSSL. Installiere die Frontend-Abhängigkeiten mit `npm --prefix StadtConnect ci`. Installiere die Playwright-Browser mit `npm --prefix StadtConnect run browser:install`. Ein vorhandenes System-Chromium wird bevorzugt, Firefox kommt von Playwright. Die Befehle beginnen im Repository-Stamm. [Frontend-Testkonfiguration](StadtConnect/README.md#tests-und-wartung)
 
 Für Coverage auf dem Host installiere das Werkzeug mit den LLVM-Komponenten der aktiven Projekt-Toolchain.
 
@@ -196,7 +196,8 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory StadtConnect
 | `make coverage` | Misst gezielt die Backend-Geschäftslogik und erzeugt HTML und LLVM-JSON unter `coverage/backend-unit/`. |
 | `make integration-tests` | Prüft PostgreSQL-Upgrades, Neuinstallation, Rollen, Katalog, Registrierung sowie Sitzungsgrenzen, Ablauf und Widerruf in flüchtigen Datenbanken. |
 | `make meetup-tests` | Gastabfragen und geschützte Treffensanlage mit isoliertem PostgreSQL und HTTP über Compose. |
-| `make frontend-e2e-tests` | Prüft die S1-Oberfläche mit Chromium, zwei Backends und einer isolierten Datenbank. |
+| `make frontend-e2e-tests` | Prüft die S1-Oberfläche mit Chromium und Firefox, zwei Backends und einer isolierten Datenbank. |
+| `make frontend-regression-tests` | Führt die gleichen Browserfälle gezielt aus. Die Release-Proben für Neuinstallation und Backup-Wiederherstellung entfallen. |
 | `make auth-e2e-tests` | Prüft Login, Restore und Logout mit zwei Backends, PostgreSQL, Nginx und Chromium über Loopback-HTTP und HTTPS. |
 | `make compose-e2e-tests` | Gezielter Smoke-Test für Browser, Proxy, Registrierung über zwei Backends und DB-Wiederanlauf. |
 | `make e2e-tests` | Führt die lokalen Playwright-Tests aus und prüft Browser, Logs, Metriken und Healthchecks am Compose-Stack. |

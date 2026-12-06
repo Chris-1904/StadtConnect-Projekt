@@ -10,34 +10,40 @@ class ApiError extends Error {
   }
 }
 
+async function apiRequest(path, { method = 'GET', body, token, cookie = false, signal } = {}) {
+  const url = new URL(path, location.origin);
+  if (!['http:', 'https:'].includes(url.protocol) || url.origin !== location.origin ||
+      url.username || url.password || !url.pathname.startsWith('/api/')) {
+    throw new ApiError(0, { code: 'API_INVALID_TARGET' });
+  }
+  const headers = { Accept: 'application/json, application/problem+json' };
+  if (url.pathname.startsWith('/api/auth/')) headers['X-StadtConnect-Intent'] = 'same-origin';
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = 'Bearer ' + token;
+  let response;
+  try {
+    response = await fetch(url, {
+      method, headers, body: JSON.stringify(body), signal,
+      // Firefox preserves the Origin header for same-origin POSTs in CORS mode.
+      mode: 'cors', credentials: cookie ? 'same-origin' : 'omit',
+      redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer'
+    });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new ApiError(0);
+  }
+  if (response.status === 204) return;
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, data || {}, response.headers.get('Retry-After'));
+  if (data === null) throw new ApiError(0);
+  return data;
+}
+
 const api = (() => {
   let session = null;
   let authOperation = null;
   let expiryTimer;
   let sessionChanged = () => {};
-
-  async function request(path, { method = 'GET', body, token, cookie = false, signal } = {}) {
-    const headers = { Accept: 'application/json, application/problem+json' };
-    if (path.startsWith('/api/auth/')) headers['X-StadtConnect-Intent'] = 'same-origin';
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (token) headers.Authorization = 'Bearer ' + token;
-    let response;
-    try {
-      response = await fetch(path, {
-        method, headers, body: JSON.stringify(body), signal,
-        mode: 'same-origin', credentials: cookie ? 'same-origin' : 'omit',
-        redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer'
-      });
-    } catch (error) {
-      if (error.name === 'AbortError') throw error;
-      throw new ApiError(0);
-    }
-    if (response.status === 204) return;
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new ApiError(response.status, data || {}, response.headers.get('Retry-After'));
-    if (data === null) throw new ApiError(0);
-    return data;
-  }
 
   function setSession(next, reason) {
     const changed = session?.sessionId !== next?.sessionId;
@@ -57,7 +63,7 @@ const api = (() => {
 
   async function restore() {
     try {
-      setSession(await request('/api/auth/session/restore', { method: 'POST', cookie: true }), 'restored');
+      setSession(await apiRequest('/api/auth/session/restore', { method: 'POST', cookie: true }), 'restored');
       return session;
     } catch (error) {
       if (error.status !== 401) throw error;
@@ -75,7 +81,7 @@ const api = (() => {
     if (session?.sessionId !== previous.sessionId) throw new ApiError(401, { code: 'SESSION_CHANGED' });
     const current = session;
     try {
-      const result = await request(path, { ...options, token: current.accessToken });
+      const result = await apiRequest(path, { ...options, token: current.accessToken });
       if (path !== '/api/auth/logout' && session?.sessionId !== current.sessionId) {
         throw new ApiError(401, { code: 'SESSION_CHANGED' });
       }
@@ -88,7 +94,7 @@ const api = (() => {
       }
       if (session?.sessionId !== current.sessionId) throw new ApiError(401, { code: 'SESSION_CHANGED' });
       if (!options.method) {
-        const result = await request(path, { ...options, token: session.accessToken });
+        const result = await apiRequest(path, { ...options, token: session.accessToken });
         if (session?.sessionId !== current.sessionId) throw new ApiError(401, { code: 'SESSION_CHANGED' });
         return result;
       }
@@ -101,9 +107,9 @@ const api = (() => {
     onSessionChange(listener) { sessionChanged = listener; },
     account: () => session?.account,
     restore: () => auth(restore),
-    register: body => request('/api/auth/register', { method: 'POST', body }),
+    register: body => apiRequest('/api/auth/register', { method: 'POST', body }),
     login: body => auth(async () => {
-      setSession(await request('/api/auth/login', { method: 'POST', body, cookie: true }), 'login');
+      setSession(await apiRequest('/api/auth/login', { method: 'POST', body, cookie: true }), 'login');
     }),
     async logout() {
       const id = session?.sessionId;
@@ -115,9 +121,9 @@ const api = (() => {
       }
       if (session?.sessionId === id) setSession(null, 'logout');
     },
-    places: () => request('/api/places'),
-    meetups: (params, signal) => request('/api/meetups?' + params, { signal }),
-    meetup: (id, signal) => request(meetup(id), { signal }),
+    places: () => apiRequest('/api/places'),
+    meetups: (params, signal) => apiRequest('/api/meetups?' + params, { signal }),
+    meetup: (id, signal) => apiRequest(meetup(id), { signal }),
     create: body => withBearer('/api/meetups', { method: 'POST', body }),
     participation: (id, signal) => withBearer(meetup(id) + '/participants/me', { signal }),
     join: id => withBearer(meetup(id) + '/participants', { method: 'POST' }),

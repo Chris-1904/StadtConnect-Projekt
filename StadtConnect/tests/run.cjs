@@ -9,6 +9,7 @@ const suites = {
     ['syntax', node, ['--check', 'app.js']],
     ['api-syntax', node, ['--check', 'api.js']],
     ['time-syntax', node, ['--check', 'berlin-time.js']],
+    ['date-input-syntax', node, ['--check', 'date-input.js']],
     ['geography', node, ['tests/geography.cjs']],
     ['place-info', node, ['tests/place-info.cjs']],
   ],

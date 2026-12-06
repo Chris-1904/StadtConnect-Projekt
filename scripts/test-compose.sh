@@ -2,8 +2,8 @@
 set -eu
 
 case "${1:-}" in
-    integration|e2e|auth|meetups|frontend) suite=$1 ;;
-    *) printf 'Aufruf: %s integration|e2e|auth|meetups|frontend\n' "$0" >&2; exit 2 ;;
+    integration|e2e|auth|meetups|frontend|frontend-regression) suite=$1 ;;
+    *) printf 'Aufruf: %s integration|e2e|auth|meetups|frontend|frontend-regression\n' "$0" >&2; exit 2 ;;
 esac
 
 cd "$(dirname "$0")/.."
@@ -106,17 +106,21 @@ elif [ "$suite" = meetups ]; then
     address=$(compose "$@" port frontend 8080)
     python3 scripts/test-meetups.py "http://$address" \
         docker compose --env-file /dev/null --project-name "$project" "$@"
-elif [ "$suite" = frontend ]; then
+elif [ "$suite" = frontend ] || [ "$suite" = frontend-regression ]; then
     export STADTCONNECT_CARTO_BROWSER_KEY=synthetic-browser-key
     compose "$@" up -d "$build_flag" --wait --scale backend=2
     address=$(compose "$@" port frontend 8080)
     export STADTCONNECT_ORIGIN="http://$address"
     compose "$@" up -d --wait --no-deps --scale backend=2 backend
     wait_auth_proxy
-    sh scripts/test-release-stack.sh fresh docker compose --env-file /dev/null --project-name "$project" "$@"
+    if [ "$suite" = frontend ]; then
+        sh scripts/test-release-stack.sh fresh docker compose --env-file /dev/null --project-name "$project" "$@"
+    fi
     node StadtConnect/tests/frontend-compose.cjs "$STADTCONNECT_ORIGIN" \
         docker compose --env-file /dev/null --project-name "$project" "$@"
-    sh scripts/test-release-stack.sh restore docker compose --env-file /dev/null --project-name "$project" "$@"
+    if [ "$suite" = frontend ]; then
+        sh scripts/test-release-stack.sh restore docker compose --env-file /dev/null --project-name "$project" "$@"
+    fi
 elif [ "$suite" = auth ]; then
     compose "$@" up -d "$build_flag" --wait --scale backend=2
     address=$(compose "$@" port frontend 8080)

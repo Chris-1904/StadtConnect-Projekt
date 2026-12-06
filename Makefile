@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build start stop logs init-env check format unit-tests coverage rust-tests node-tests python-tests integration-tests meetup-tests e2e-tests browser-tests compose-e2e-tests auth-e2e-tests frontend-e2e-tests test release
+.PHONY: help build start stop logs init-env check format unit-tests coverage rust-tests node-tests python-tests integration-tests meetup-tests e2e-tests browser-tests compose-e2e-tests auth-e2e-tests frontend-e2e-tests frontend-regression-tests test release
 
 BACKEND := src/backend/Cargo.toml
 CARGO_WORKSPACE := --locked --manifest-path $(BACKEND) --workspace
@@ -72,6 +72,9 @@ auth-e2e-tests:       ## Authentifizierung über Nginx, zwei Replikate, PostgreS
 
 frontend-e2e-tests:   ## S1-Oberfläche über Nginx, Rust und PostgreSQL prüfen
 	sh scripts/test-compose.sh frontend
+
+frontend-regression-tests: ## Chromium- und Firefox-Regression im isolierten Stack prüfen
+	sh scripts/test-compose.sh frontend-regression
 
 test:                ## Alle lokalen Pflichtprüfungen einschließlich make check und Compose ausführen
 	$(MAKE) --keep-going check unit-tests integration-tests meetup-tests e2e-tests

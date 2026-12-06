@@ -361,3 +361,13 @@ main:focus{outline:none}
 
 .activity-results-heading { margin: 20px 0 12px; }
 .activity-detail-actions { margin-top: 19px; }
+
+.date-calendar summary { cursor: pointer; color: var(--darkteal); min-height: 28px; }
+.date-calendar[open] { background: white; border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
+.calendar-header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; text-align: center; gap: 4px; }
+.calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; margin-top: 4px; text-align: center; }
+.date-calendar abbr { text-decoration: none; }
+.date-calendar button { min-height: 32px; min-width: 0; padding: 0 2px; border: 1px solid transparent; border-radius: 6px; background: var(--mint); color: var(--ink); }
+.calendar-header button { min-width: 32px; }
+.date-calendar button[aria-current="date"] { border-color: var(--teal); }
+.date-calendar button[aria-pressed="true"] { background: var(--darkteal); color: white; }

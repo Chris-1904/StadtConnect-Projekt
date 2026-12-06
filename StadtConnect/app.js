@@ -237,7 +237,7 @@ function activityFiltersUI(){return `<div class="card activity-filter-card"><div
   <label class="field">Aktivität suchen<input id="activitySearch" data-filter="activity-query" value="${attr(ui.activityQuery)}" placeholder="Titel, Sportart oder Ort" maxlength="100" type="search"></label>
   <label class="field">Stadtbezirk<select data-filter="activity-district">${options(DISTRICTS,ui.actDistrict)}</select></label>
   <label class="field">Kategorie<select data-filter="activity-category">${options(['Alle',...MEETUP_CATEGORIES],ui.actCategory)}</select></label>
-  <label class="field">Datum<input data-filter="activity-date" type="date" value="${attr(ui.actDate)}"></label></div>
+  ${dateField('activityDate','Datum',ui.actDate,false,'data-filter="activity-date"')}</div>
   <div class="filter-toolbar"><label class="check-row"><input type="checkbox" data-filter="activity-spots" ${ui.actSpots?'checked':''}> Nur freie Plätze</label>
   <span class="small muted">Meine Treffen und Teilnahmen folgen in einer späteren Ausbaustufe.</span>
   ${btn('reset-activity-filters','Filter zurücksetzen','btn ghost sm')}</div></div>`}
@@ -324,6 +324,44 @@ async function copyCurrentLink(){
 }
 function navigate(page,detail=null,fromHistory=false){ui.page=page;ui.detail=detail;closeModal(false);if(!fromHistory)syncHash();refreshView();window.scrollTo({top:0,behavior:'instant'});document.getElementById('main')?.focus({preventScroll:true})}
 function field(name,label,value='',extra='',span=''){return `<label class="field ${span}" data-field="${name}">${escapeHtml(label)}${extra.startsWith('textarea')?`<textarea name="${attr(name)}" ${extra.replace(/^textarea/,'')} >${escapeHtml(value)}</textarea>`:`<input name="${attr(name)}" value="${attr(value)}" ${extra}>`}<span class="error hidden" data-error="${name}" role="alert"></span></label>`}
+function dateField(name,label,iso='',required=false,extra=''){
+  return `<div class="field date-field" data-field="${name}">
+    <label for="date-${name}">${escapeHtml(label)}</label>
+    <input id="date-${name}" name="${name}" type="text" placeholder="TT.MM.JJJJ"
+      value="${attr(dateInput.format(iso))}" autocomplete="off" ${required?'aria-required="true"':''} ${extra}>
+    <span class="error hidden" id="error-${name}" data-error="${name}" role="alert"></span>
+    <details class="date-calendar">
+      <summary>Kalender <span class="sr-only">für ${escapeHtml(label.replace(/ \*$/, ''))}</span></summary>
+      <div class="calendar-header">
+        <button type="button" data-month-step="-1" aria-label="Vorheriger Monat">‹</button>
+        <span data-month-label aria-live="polite"></span>
+        <button type="button" data-month-step="1" aria-label="Nächster Monat">›</button>
+      </div>
+      <div class="calendar-days"></div>
+    </details>
+  </div>`;
+}
+function timeField(name,label,required=false){
+  return field(name,label,'',`type="text" placeholder="HH:mm" autocomplete="off" ${required?'aria-required="true"':''}`);
+}
+function readLocalDate(input){
+  if(!input.value&&!input.hasAttribute('aria-required'))return '';
+  return dateInput.parse(input.value);
+}
+function normalizeDateTime(form,data){
+  let valid=true;
+  for(const input of form.querySelectorAll('.date-field input, input[placeholder="HH:mm"]')){
+    const isDate=input.closest('.date-field');
+    const value=isDate?readLocalDate(input):
+      !input.value&&!input.hasAttribute('aria-required')?'':/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.value)?input.value:null;
+    if(value===null){
+      fieldError(form,input.name,isDate?'Bitte gib ein gültiges Datum im Format TT.MM.JJJJ ein.':'Bitte gib eine gültige Uhrzeit im Format HH:mm ein (00:00 bis 23:59).');
+      if(valid)input.focus();
+      valid=false;
+    }else data[input.name]=value;
+  }
+  return valid;
+}
 function selectField(name,label,items,current='',span=''){return `<label class="field ${span}" data-field="${name}">${escapeHtml(label)}<select name="${attr(name)}">${options(items,current)}</select><span class="error hidden" data-error="${name}" role="alert"></span></label>`}
 function fieldErrorsReset(form){form.querySelectorAll('[aria-invalid]').forEach(x=>{x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby')});form.querySelectorAll('.field.invalid').forEach(x=>x.classList.remove('invalid'));form.querySelectorAll('[data-error]').forEach(x=>{x.classList.add('hidden');x.textContent=''})}
 function fieldError(form,name,message){let field=form.querySelector(`[data-field="${CSS.escape(name)}"]`),error=field?.querySelector('[data-error]');field?.classList.add('invalid');const input=field?.querySelector('input,select,textarea');if(input){input.setAttribute('aria-invalid','true');if(error){error.id=`error-${name}`;input.setAttribute('aria-describedby',error.id)}}if(error){error.textContent=message;error.classList.remove('hidden')}else announce(message)}
@@ -340,11 +378,11 @@ function modalActivity(){
   ${field('title','Titel *','','required maxlength="90"','span-2')}
   ${field('description','Beschreibung (optional)','','textarea maxlength="800"','span-2')}
   <label class="field span-2" data-field="placeId">Ort *<select name="placeId" required>${placeOptions(category,place?.id)}</select><span class="error hidden" data-error="placeId" role="alert"></span></label>
-  ${field('date','Datum *',day,'type="date" required')}
-  ${field('time','Beginn *','','type="time" required')}
+  ${dateField('date','Datum *',day,true)}
+  ${timeField('time','Beginn *',true)}
   ${offsetField('startOffset')}
-  ${field('endDate','Enddatum (optional)','','type="date"')}
-  ${field('endTime','Ende (optional)','','type="time"')}
+  ${dateField('endDate','Enddatum (optional)')}
+  ${timeField('endTime','Ende (optional)')}
   ${offsetField('endOffset')}
   ${field('maxParticipants','Maximale Teilnehmende *',8,'type="number" required min="2" max="50"')}
   ${field('meetingPoint','Genauer Treffpunkt *','','required maxlength="180"','span-2')}
@@ -375,7 +413,7 @@ function modalRegister(){
   return `<h2>Registrieren</h2><p class="notice">Geschlossener Testbetrieb. Verwende synthetische Angaben mit @stud.th-mannheim.de oder @stud.hs-mannheim.de.</p>
     <form data-form="register" id="registerForm"><div class="form-grid">
     ${field('displayName','Anzeigename *','','required autocomplete="off"')}
-    ${field('birthDate','Geburtsdatum *','','type="date" required autocomplete="off"')}
+    ${dateField('birthDate','Geburtsdatum *','',true)}
     ${field('email','Hochschul-E-Mail *','','type="email" required autocomplete="username"','span-2')}
     ${field('password','Passwort * (15–128 Zeichen)','','type="password" required autocomplete="new-password"','span-2')}
     </div>${formFooter('Registrieren',btn('login','Zur Anmeldung','btn secondary'))}</form>`;
@@ -411,8 +449,8 @@ function updateActivityPlaceOptions(){
 }
 function updateOffsetChoices(form){
   for(const [key,day,time] of [
-    ['startOffset',form.elements.date.value,form.elements.time.value],
-    ['endOffset',form.elements.endDate.value||form.elements.date.value,form.elements.endTime.value]
+    ['startOffset',dateInput.parse(form.elements.date.value),form.elements.time.value],
+    ['endOffset',dateInput.parse((form.elements.endDate.value?form.elements.endDate:form.elements.date).value),form.elements.endTime.value]
   ]){
     const select=form.elements[key];
     const candidates=berlinTime.instants(day,time);
@@ -603,6 +641,7 @@ async function submitForm(form){
   const feedback=form.querySelector('[data-form-error]');
   feedback.classList.add('hidden');
   const data=Object.fromEntries(new FormData(form));
+  if(!normalizeDateTime(form,data))return;
   const mode=form.dataset.form;
   const body=mode==='activity'?activityBody(form,data):data;
   if(!body)return;
@@ -726,6 +765,8 @@ document.addEventListener('click',ev=>{
 });
 document.addEventListener('input',ev=>{
   const target=ev.target;if(target.matches?.('textarea[maxlength]'))updateCharCounter(target);
+  const form=target.closest('#activityForm');
+  if(form&&['date','time','endDate','endTime'].includes(target.name))updateOffsetChoices(form);
   switch(target.dataset.filter){
     case 'place-query':ui.placeQuery=target.value;updatePlaceFilters();break;
     case 'activity-query':ui.activityQuery=target.value;saveActivityFilters();paintActivityResults();break;
@@ -738,14 +779,25 @@ document.addEventListener('change',ev=>{
     case 'place-district':ui.district=t.value;updatePlaceFilters();refreshPreview();break;
     case 'activity-district':ui.actDistrict=t.value;break;
     case 'activity-category':ui.actCategory=t.value;break;
-    case 'activity-date':ui.actDate=t.value;if(ui.actQuick&&t.value){ui.actQuick='';saveActivityFilters();loadActivityList();render();return}break;
+    case 'activity-date':{
+      const date=readLocalDate(t);
+      const field=t.closest('.date-field');
+      fieldErrorsReset(field);
+      field.classList.remove('invalid');
+      if(date===null){
+        fieldError(field.parentElement,t.name,'Bitte gib ein gültiges Datum im Format TT.MM.JJJJ ein.');
+        return;
+      }
+      ui.actDate=date;
+      if(ui.actQuick&&date){ui.actQuick='';saveActivityFilters();loadActivityList();render();return}
+      break;
+    }
     case 'activity-spots':ui.actSpots=t.checked;break;
   }
   if(t.dataset.filter?.startsWith('activity-')){saveActivityFilters();if(t.dataset.filter==='activity-spots')paintActivityResults();else loadActivityList()}
   let form=t.closest('#activityForm');if(form){
     if(t.name==='type')updateActivityForm();
     if(t.name==='category')updateActivityPlaceOptions();
-    if(['date','time','endDate','endTime'].includes(t.name))updateOffsetChoices(form);
   }
 });
 document.addEventListener('submit',ev=>{
@@ -755,7 +807,7 @@ document.addEventListener('submit',ev=>{
 document.addEventListener('keydown',ev=>{
   if(ev.key==='Escape'&&ui.modal){ev.preventDefault();requestCloseModal();return}
   if(ui.modal&&ev.key==='Tab'){
-    let dialog=document.querySelector('.modal-dialog'),focusables=[...dialog.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')].filter(x=>x.getClientRects().length);
+    let dialog=document.querySelector('.modal-dialog'),focusables=[...dialog.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary')].filter(x=>x.getClientRects().length);
     if(focusables.length){let first=focusables[0],last=focusables.at(-1);if(ev.shiftKey&&document.activeElement===first){ev.preventDefault();last.focus()}else if(!ev.shiftKey&&document.activeElement===last){ev.preventDefault();first.focus()}}
     return;
   }
